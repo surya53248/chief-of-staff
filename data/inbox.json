@@ -1,0 +1,68 @@
+[
+  {
+    "id": "email-001",
+    "from": "billing@reliancebroadband.in",
+    "to": "arjun.mehta@gmail.com",
+    "subject": "Your Broadband Bill for November 2026 — ₹2,400",
+    "body": "Dear Arjun,\n\nYour broadband bill for November 2026 is ₹2,400. This includes your base plan (₹1,200) and an additional charge. Please pay by 5th December 2026 to avoid disconnection.\n\nBill Details:\n- Base Plan: ₹1,200\n- Additional Charge: ₹1,200 (Duplicate charge — system error)\n- Total: ₹2,400\n\nPay at: https://pay.reliancebroadband.in\n\nRegards,\nReliance Broadband Billing Team",
+    "date": "2026-11-28T10:30:00+05:30",
+    "read": false,
+    "labels": ["billing", "urgent"],
+    "starred": false
+  },
+  {
+    "id": "email-002",
+    "from": "support@flipkart.com",
+    "to": "arjun.mehta@gmail.com",
+    "subject": "Re: Refund for Order #ORD-8821 — Still Processing",
+    "body": "Dear Arjun,\n\nThank you for reaching out regarding your refund for Order #ORD-8821 (Boat Airdopes 141, ₹1,850). We confirm that the item was received at our warehouse on 21st November 2026.\n\nYour refund is currently being processed and should reflect in your account within 5-7 business days. We apologize for the inconvenience.\n\nIf you do not receive your refund by 28th November 2026, please contact us again.\n\nBest regards,\nFlipkart Customer Support",
+    "date": "2026-11-23T14:15:00+05:30",
+    "read": true,
+    "labels": ["refund", "follow-up"],
+    "starred": true
+  },
+  {
+    "id": "email-003",
+    "from": "reception@smiledental.in",
+    "to": "arjun.mehta@gmail.com",
+    "subject": "Appointment Confirmation — Dr. Priya Sharma, 1st Dec 9:00 AM",
+    "body": "Dear Arjun,\n\nThis is to confirm your dental cleaning appointment with Dr. Priya Sharma on 1st December 2026 at 9:00 AM.\n\nClinic Address: Smile Dental Clinic, 2nd Floor, Sector 15, Gurugram\n\nIf you need to reschedule, please reply to this email or call us at 011-4567-8900.\n\nWarm regards,\nSmile Dental Clinic",
+    "date": "2026-11-29T09:00:00+05:30",
+    "read": false,
+    "labels": ["appointment"],
+    "starred": false
+  },
+  {
+    "id": "email-004",
+    "from": "newsletter@themorningcontext.com",
+    "to": "arjun.mehta@gmail.com",
+    "subject": "TMC Daily — India's EV Push, UPI Crosses 20B Transactions",
+    "body": "Good morning!\n\nToday's top stories:\n\n1. India's EV adoption hits a new milestone as Ola Electric reports 50,000 deliveries in November.\n2. UPI transactions crossed 20 billion in October 2026, a new record.\n3. SEBI proposes new framework for fractional ownership in real estate.\n\nRead more at themorningcontext.com\n\n— The Morning Context Team",
+    "date": "2026-11-30T06:30:00+05:30",
+    "read": false,
+    "labels": ["newsletter"],
+    "starred": false
+  },
+  {
+    "id": "email-005",
+    "from": "rohit.kumar92@gmail.com",
+    "to": "arjun.mehta@gmail.com",
+    "subject": "Weekend plans?",
+    "body": "Hey Arjun!\n\nAre you free this Saturday? Thinking of catching the new Rajkumar Rao movie at PVR Ambience. Let me know if you're in — will book tickets.\n\nAlso, that biryani place in Cyber Hub finally opened. We should check it out!\n\nCheers,\nRohit",
+    "date": "2026-11-29T18:45:00+05:30",
+    "read": true,
+    "labels": ["personal"],
+    "starred": false
+  },
+  {
+    "id": "email-006",
+    "from": "noreply@bescom.karnataka.gov.in",
+    "to": "arjun.mehta@gmail.com",
+    "subject": "Electricity Bill — November 2026 — ₹1,850",
+    "body": "Dear Consumer,\n\nYour electricity bill for November 2026 is ready.\n\nConsumer No: KA-2026-445512\nBilling Period: 1 Nov - 30 Nov 2026\nUnits Consumed: 185\nAmount Due: ₹1,850\nDue Date: 10th December 2026\n\nPay online at bescom.karnataka.gov.in or via any UPI app.\n\nBESCOM",
+    "date": "2026-11-30T08:00:00+05:30",
+    "read": false,
+    "labels": ["billing"],
+    "starred": false
+  }
+]

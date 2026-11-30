@@ -1,0 +1,46 @@
+{
+  "accounts": {
+    "savings": {
+      "bank": "HDFC Bank",
+      "balance": 84500,
+      "currency": "INR"
+    },
+    "upi": {
+      "app": "Google Pay",
+      "linkedAccount": "HDFC Bank"
+    }
+  },
+  "monthlyBillHistory": {
+    "broadband": [
+      { "month": "2026-08", "vendor": "Reliance Broadband", "amount": 1200 },
+      { "month": "2026-09", "vendor": "Reliance Broadband", "amount": 1200 },
+      { "month": "2026-10", "vendor": "Reliance Broadband", "amount": 1200 },
+      { "month": "2026-11", "vendor": "Reliance Broadband", "amount": 2400 }
+    ],
+    "electricity": [
+      { "month": "2026-08", "vendor": "BESCOM", "amount": 1650 },
+      { "month": "2026-09", "vendor": "BESCOM", "amount": 1700 },
+      { "month": "2026-10", "vendor": "BESCOM", "amount": 1680 },
+      { "month": "2026-11", "vendor": "BESCOM", "amount": 1850 }
+    ],
+    "mobile": [
+      { "month": "2026-08", "vendor": "Jio", "amount": 299 },
+      { "month": "2026-09", "vendor": "Jio", "amount": 299 },
+      { "month": "2026-10", "vendor": "Jio", "amount": 299 },
+      { "month": "2026-11", "vendor": "Jio", "amount": 299 }
+    ]
+  },
+  "recentTransactions": [
+    { "date": "2026-11-30", "description": "Swiggy — Dinner", "amount": -485, "category": "food" },
+    { "date": "2026-11-29", "description": "Amazon — Phone Case", "amount": -699, "category": "shopping" },
+    { "date": "2026-11-28", "description": "Salary Credit — TechCorp India", "amount": 95000, "category": "income" },
+    { "date": "2026-11-27", "description": "Uber — Airport Drop", "amount": -750, "category": "transport" },
+    { "date": "2026-11-25", "description": "BigBasket — Groceries", "amount": -2340, "category": "groceries" },
+    { "date": "2026-11-21", "description": "Flipkart — Refund Expected (ORD-8821)", "amount": 0, "category": "refund-pending", "note": "₹1,850 refund for returned Boat Airdopes 141. Expected by 28 Nov." }
+  ],
+  "upcomingDues": [
+    { "vendor": "Reliance Broadband", "amount": 2400, "dueDate": "2026-12-05", "status": "unpaid" },
+    { "vendor": "BESCOM Electricity", "amount": 1850, "dueDate": "2026-12-10", "status": "unpaid" },
+    { "vendor": "Jio Mobile", "amount": 299, "dueDate": "2026-12-15", "status": "unpaid" }
+  ]
+}

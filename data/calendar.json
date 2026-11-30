@@ -1,0 +1,47 @@
+[
+  {
+    "id": "evt-001",
+    "title": "Morning Standup — TechCorp",
+    "date": "2026-11-30",
+    "startTime": "10:00",
+    "endTime": "10:30",
+    "location": "Google Meet",
+    "notes": "Daily sync with engineering team"
+  },
+  {
+    "id": "evt-002",
+    "title": "Lunch with Sneha",
+    "date": "2026-11-30",
+    "startTime": "13:00",
+    "endTime": "14:00",
+    "location": "Cyber Hub, Gurugram",
+    "notes": "Catching up — she's visiting from Bangalore"
+  },
+  {
+    "id": "evt-003",
+    "title": "Sprint Planning",
+    "date": "2026-12-01",
+    "startTime": "09:00",
+    "endTime": "10:00",
+    "location": "Office — Meeting Room 3",
+    "notes": "Q1 2027 planning session — CANNOT miss"
+  },
+  {
+    "id": "evt-004",
+    "title": "1:1 with Manager — Vikram",
+    "date": "2026-12-01",
+    "startTime": "10:30",
+    "endTime": "11:00",
+    "location": "Google Meet",
+    "notes": "Performance review discussion"
+  },
+  {
+    "id": "evt-005",
+    "title": "Gym — Leg Day",
+    "date": "2026-12-01",
+    "startTime": "18:00",
+    "endTime": "19:00",
+    "location": "Gold's Gym, Sector 29",
+    "notes": ""
+  }
+]

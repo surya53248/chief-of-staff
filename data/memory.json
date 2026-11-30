@@ -1,0 +1,26 @@
+[
+  {
+    "id": "mem-001",
+    "rule": "Never book appointments or meetings before 10:00 AM.",
+    "createdAt": "2026-10-15T09:00:00+05:30",
+    "active": true
+  },
+  {
+    "id": "mem-002",
+    "rule": "Auto-flag any utility bill that is more than 15% higher than the 3-month average.",
+    "createdAt": "2026-10-15T09:00:00+05:30",
+    "active": true
+  },
+  {
+    "id": "mem-003",
+    "rule": "Keep refund/dispute emails firm, polite, and always cite the exact Order ID.",
+    "createdAt": "2026-10-15T09:00:00+05:30",
+    "active": true
+  },
+  {
+    "id": "mem-004",
+    "rule": "Require explicit approval before spending or committing to any amount over ₹500.",
+    "createdAt": "2026-10-15T09:00:00+05:30",
+    "active": true
+  }
+]
