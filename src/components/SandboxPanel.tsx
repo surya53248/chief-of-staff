@@ -520,6 +520,17 @@ export default function SandboxPanel({
                 {data.inbox.map((email) => {
                   const isOpen = expandedEmail === email.id;
                   const status = getEmailStatus(email);
+                  const senderInitial = (email.from[0] ?? 'M').toUpperCase();
+                  const avatarColor = email.labels.includes('urgent')
+                    ? 'bg-red-500/15 text-red-700 dark:text-red-300 border-red-500/30'
+                    : email.labels.includes('refund')
+                      ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30'
+                      : email.labels.includes('appointment')
+                        ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30'
+                        : email.labels.includes('personal')
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                          : 'bg-slate-200/80 dark:bg-white/10 text-slate-700 dark:text-zinc-300 border-slate-300/70 dark:border-white/15';
+
                   const highlightClass =
                     status?.tone === 'blue'
                       ? 'border-blue-500/50 ring-1 ring-blue-500/25'
@@ -543,38 +554,69 @@ export default function SandboxPanel({
                           : ''
                       } card-hover cursor-pointer`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          {!email.read && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
-                          )}
-                          <span className="text-xs font-medium text-slate-700 dark:text-zinc-200 truncate">
-                            {email.from}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`w-6 h-6 rounded-full border text-[11px] font-bold flex items-center justify-center shrink-0 ${avatarColor}`}
+                          >
+                            {senderInitial}
                           </span>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {!email.read && (
+                              <span
+                                title="Unread"
+                                className="w-1.5 h-1.5 rounded-full bg-blue-500 shadow-[0_0_6px_rgba(59,130,246,0.8)] shrink-0"
+                              />
+                            )}
+                            <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-200 truncate">
+                              {email.from}
+                            </span>
+                          </div>
                         </div>
-                        <span className="text-[10px] text-slate-400 dark:text-zinc-500 shrink-0">
-                          {new Date(email.date).toLocaleDateString('en-IN', {
-                            day: 'numeric',
-                            month: 'short',
-                          })}
-                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className="text-[10px] font-mono text-slate-400 dark:text-zinc-500">
+                            {new Date(email.date).toLocaleDateString('en-IN', {
+                              day: 'numeric',
+                              month: 'short',
+                            })}
+                          </span>
+                          <svg
+                            viewBox="0 0 20 20"
+                            fill="currentColor"
+                            aria-hidden="true"
+                            className={`w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 transition-transform duration-200 ${
+                              isOpen ? 'rotate-180' : ''
+                            }`}
+                          >
+                            <path
+                              fillRule="evenodd"
+                              d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
+                              clipRule="evenodd"
+                            />
+                          </svg>
+                        </div>
                       </div>
-                      <p className="text-xs font-semibold text-slate-900 dark:text-white mt-1 leading-snug">
+
+                      <p className="text-xs font-semibold text-slate-900 dark:text-white mt-2 leading-snug">
                         {email.subject}
                       </p>
-                      <p
-                        className={`text-[11px] text-slate-600 dark:text-zinc-400 mt-1 whitespace-pre-line ${
-                          isOpen ? '' : 'line-clamp-2'
-                        }`}
-                      >
-                        {email.body}
-                      </p>
-                      <div className="flex flex-wrap items-center justify-between gap-1.5 mt-2">
+
+                      {isOpen ? (
+                        <div className="mt-2 p-2.5 rounded-lg bg-slate-50 dark:bg-[#090e1c]/85 border border-slate-200/80 dark:border-slate-700/45 text-[11px] text-slate-700 dark:text-zinc-300 whitespace-pre-line leading-relaxed animate-fadeIn">
+                          {email.body}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1 line-clamp-2 leading-relaxed">
+                          {email.body}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 mt-2.5">
                         <div className="flex flex-wrap gap-1">
                           {email.labels.map((lbl) => (
                             <span
                               key={lbl}
-                              className={`text-[10px] px-1.5 py-0.5 rounded border ${
+                              className={`text-[10px] font-medium px-1.5 py-0.5 rounded-md border ${
                                 LABEL_STYLES[lbl] ??
                                 'bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-white/10'
                               }`}
@@ -686,25 +728,30 @@ export default function SandboxPanel({
 
             {/* BILLS / MONEY TAB */}
             {activeTab === 'bills' && (
-              <div className="space-y-3 animate-fadeIn">
+              <div className="space-y-3.5 animate-fadeIn">
                 {data.finance.accounts.savings && (
-                  <div className="rounded-xl p-3 bg-gradient-to-br from-blue-500/15 to-emerald-500/10 border border-blue-500/25">
-                    <div className="flex items-center justify-between">
-                      <p className="text-[10px] uppercase tracking-wider text-slate-600 dark:text-zinc-400">
-                        {data.finance.accounts.savings.bank} Savings
-                      </p>
-                      {feedback.financesAudited && (
-                        <Pill text="🔍 Audited" tone="blue" />
-                      )}
+                  <div className="relative overflow-hidden rounded-2xl p-3.5 bg-gradient-to-br from-blue-600/15 via-indigo-500/10 to-emerald-500/15 dark:from-blue-600/20 dark:via-indigo-500/15 dark:to-emerald-500/10 border border-blue-500/30 shadow-sm">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-slate-600 dark:text-zinc-300">
+                        🏦 {data.finance.accounts.savings.bank} • Savings
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {feedback.financesAudited && (
+                          <Pill text="🔍 Audited" tone="blue" />
+                        )}
+                        <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                          UPI Active
+                        </span>
+                      </div>
                     </div>
-                    <p className="text-xl font-bold text-slate-900 dark:text-white mt-0.5">
+                    <p className="text-2xl font-extrabold font-mono tracking-tight text-slate-900 dark:text-white mt-1.5">
                       ₹
                       {data.finance.accounts.savings.balance.toLocaleString(
                         'en-IN'
                       )}
                     </p>
-                    <p className="text-[10px] text-emerald-700 dark:text-emerald-300 mt-0.5">
-                      UPI Linked ({data.finance.accounts.upi?.app ?? 'Google Pay'})
+                    <p className="text-[10px] text-slate-600 dark:text-zinc-400 mt-1">
+                      Linked via {data.finance.accounts.upi?.app ?? 'Google Pay'} • Available Balance
                     </p>
                   </div>
                 )}
@@ -713,7 +760,7 @@ export default function SandboxPanel({
                   <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-1.5">
                     Upcoming Dues
                   </h3>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     {data.finance.upcomingDues.map((due, idx) => {
                       const anomaly = isBillAnomalous(due.vendor);
                       const paymentApproval = data.approvals.find((a) => {
@@ -729,52 +776,62 @@ export default function SandboxPanel({
                           (firstToken.length >= 2 && dueLower.includes(firstToken))
                         );
                       });
+                      const isAlert = Boolean(anomaly && due.status === 'unpaid');
                       return (
                         <div
                           key={idx}
                           className={`rounded-xl p-2.5 border ${
-                            anomaly && due.status === 'unpaid'
-                              ? 'bg-red-500/10 border-red-500/40 ring-1 ring-red-500/25'
-                              : 'bg-white dark:bg-[#131c31] border-slate-200/90 dark:border-slate-700/50'
+                            isAlert
+                              ? 'bg-red-500/10 border-red-500/40 ring-1 ring-red-500/25 border-l-4 border-l-red-500'
+                              : due.status === 'paid'
+                                ? 'bg-white dark:bg-[#131c31] border-emerald-500/35 border-l-4 border-l-emerald-500'
+                                : 'bg-white dark:bg-[#131c31] border-slate-200/90 dark:border-slate-700/50'
                           } ${
                             flashingTabs.has('bills') && anomaly
                               ? 'animate-flash-ring'
                               : ''
                           }`}
                         >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-medium text-slate-900 dark:text-white">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-slate-900 dark:text-white">
                               {due.vendor}
                             </span>
-                            <span className="text-xs font-bold text-slate-900 dark:text-white">
+                            <span className="text-xs font-mono font-bold text-slate-900 dark:text-white">
                               ₹{due.amount.toLocaleString('en-IN')}
                             </span>
                           </div>
-                          <div className="flex items-center justify-between gap-1.5 mt-1">
-                            <span className="text-[10px] text-slate-500 dark:text-zinc-400">
+                          <div className="flex items-center justify-between gap-1.5 mt-1.5">
+                            <span className="text-[10px] font-mono text-slate-500 dark:text-zinc-400">
                               Due {due.dueDate}
                             </span>
                             <div className="flex items-center gap-1">
                               {paymentApproval?.status === 'PENDING' && (
-                                <Pill text="🛡️ Payment Queued" tone="amber" />
+                                <Pill text="🛡️ Queued" tone="amber" />
                               )}
                               {feedback.financesAudited && anomaly && (
                                 <Pill text="⚠️ Flagged" tone="amber" />
                               )}
                               <span
-                                className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
+                                className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-semibold ${
                                   due.status === 'paid'
                                     ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                                    : 'bg-slate-200 dark:bg-zinc-700/60 text-slate-700 dark:text-zinc-300'
+                                    : 'bg-slate-200/80 dark:bg-white/10 text-slate-700 dark:text-zinc-300'
                                 }`}
                               >
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full ${
+                                    due.status === 'paid'
+                                      ? 'bg-emerald-500'
+                                      : 'bg-slate-400 dark:bg-zinc-400'
+                                  }`}
+                                />
                                 {due.status.toUpperCase()}
                               </span>
                             </div>
                           </div>
                           {anomaly && (
                             <p className="text-[10px] text-amber-700 dark:text-amber-300 mt-1.5 font-medium">
-                              ⚠️ Anomaly: {anomaly}
+                              ⚠️ Spike: {anomaly}
                             </p>
                           )}
                         </div>
@@ -805,76 +862,28 @@ export default function SandboxPanel({
                       .reduce((sum, tx) => sum + Math.abs(tx.amount), 0);
 
                     return (
-                      <div className="space-y-2">
-                        <div className="grid grid-cols-2 gap-1.5">
-                          <div className="rounded-xl p-2.5 bg-white dark:bg-[#131c31] border border-slate-200/90 dark:border-slate-700/50">
-                            <p className="text-[10px] text-slate-500 dark:text-zinc-400">
-                              Spent This Month
-                            </p>
-                            <p className="text-sm font-bold font-mono text-slate-900 dark:text-white mt-0.5">
-                              ₹{cardSpendThisMonth.toLocaleString('en-IN')}
-                            </p>
-                            <p className="text-[10px] text-slate-500 dark:text-zinc-500">
-                              + ₹{billsThisMonth.toLocaleString('en-IN')} bills
-                            </p>
-                          </div>
-                          <div className="rounded-xl p-2.5 bg-white dark:bg-[#131c31] border border-slate-200/90 dark:border-slate-700/50">
-                            <p className="text-[10px] text-slate-500 dark:text-zinc-400">
-                              Prior 3-Mo Avg
-                            </p>
-                            <p className="text-sm font-bold font-mono text-slate-900 dark:text-white mt-0.5">
-                              ₹{priorAvgTotal.toLocaleString('en-IN')}
-                            </p>
-                            <p className="text-[10px] text-slate-500 dark:text-zinc-500">
-                              Aug – Oct utilities
-                            </p>
-                          </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="rounded-xl p-2.5 bg-white dark:bg-[#131c31] border border-slate-200/90 dark:border-slate-700/50">
+                          <p className="text-[10px] text-slate-500 dark:text-zinc-400">
+                            Spent This Month
+                          </p>
+                          <p className="text-sm font-bold font-mono text-slate-900 dark:text-white mt-0.5">
+                            ₹{cardSpendThisMonth.toLocaleString('en-IN')}
+                          </p>
+                          <p className="text-[10px] text-slate-500 dark:text-zinc-500">
+                            + ₹{billsThisMonth.toLocaleString('en-IN')} bills
+                          </p>
                         </div>
-
-                        <div className="rounded-xl p-2.5 bg-white dark:bg-[#131c31] border border-slate-200/90 dark:border-slate-700/50 space-y-2">
-                          {items.map((item) => {
-                            const isAnomalousCat =
-                              item.isAnomaly ||
-                              feedback.anomalousCategories.has(
-                                item.category.toLowerCase()
-                              );
-                            return (
-                              <div
-                                key={item.category}
-                                className={`flex items-center justify-between gap-2 pb-1.5 last:pb-0 border-b last:border-b-0 border-slate-200/70 dark:border-slate-700/40 ${
-                                  isAnomalousCat ? 'text-amber-700 dark:text-amber-300' : ''
-                                }`}
-                              >
-                                <div className="min-w-0">
-                                  <p className="text-[11px] font-semibold capitalize text-slate-800 dark:text-zinc-200">
-                                    {item.category}
-                                  </p>
-                                  <p className="text-[10px] text-slate-500 dark:text-zinc-400">
-                                    3-mo avg: ₹
-                                    {item.previousThreeMonthAvg.toLocaleString(
-                                      'en-IN'
-                                    )}
-                                  </p>
-                                </div>
-                                <div className="text-right shrink-0">
-                                  <p className="text-xs font-mono font-semibold text-slate-900 dark:text-white">
-                                    ₹{item.latestAmount.toLocaleString('en-IN')}
-                                  </p>
-                                  <span
-                                    className={`text-[10px] font-mono ${
-                                      isAnomalousCat
-                                        ? 'text-amber-700 dark:text-amber-300 font-semibold'
-                                        : 'text-slate-500 dark:text-zinc-400'
-                                    }`}
-                                  >
-                                    {item.percentChange > 0
-                                      ? `+${item.percentChange}%`
-                                      : `${item.percentChange}%`}
-                                  </span>
-                                </div>
-                              </div>
-                            );
-                          })}
+                        <div className="rounded-xl p-2.5 bg-white dark:bg-[#131c31] border border-slate-200/90 dark:border-slate-700/50">
+                          <p className="text-[10px] text-slate-500 dark:text-zinc-400">
+                            Prior 3-Mo Avg
+                          </p>
+                          <p className="text-sm font-bold font-mono text-slate-900 dark:text-white mt-0.5">
+                            ₹{priorAvgTotal.toLocaleString('en-IN')}
+                          </p>
+                          <p className="text-[10px] text-slate-500 dark:text-zinc-500">
+                            Aug – Oct bills
+                          </p>
                         </div>
                       </div>
                     );
@@ -891,14 +900,27 @@ export default function SandboxPanel({
                         key={idx}
                         className="rounded-xl p-2.5 bg-white dark:bg-[#131c31] border border-slate-200/90 dark:border-slate-700/50 flex items-center justify-between gap-2"
                       >
-                        <div className="min-w-0">
-                          <p className="text-xs text-slate-800 dark:text-zinc-200 truncate">
-                            {tx.description}
-                          </p>
-                          <p className="text-[10px] text-slate-500 dark:text-zinc-500">
-                            {tx.date}
-                            {tx.note ? ` • ${tx.note}` : ''}
-                          </p>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`w-6 h-6 rounded-lg text-[11px] flex items-center justify-center shrink-0 ${
+                              tx.amount > 0
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                : tx.amount === 0
+                                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                  : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-zinc-400'
+                            }`}
+                          >
+                            {tx.amount > 0 ? '↙' : tx.amount === 0 ? '⏳' : '↗'}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-xs text-slate-800 dark:text-zinc-200 truncate font-medium">
+                              {tx.description}
+                            </p>
+                            <p className="text-[10px] text-slate-500 dark:text-zinc-500">
+                              {tx.date}
+                              {tx.note ? ` • ${tx.note}` : ''}
+                            </p>
+                          </div>
                         </div>
                         <span
                           className={`text-xs font-mono font-semibold shrink-0 ${
@@ -978,93 +1000,117 @@ export default function SandboxPanel({
                           ? 'Tomorrow — 1 Dec 2026'
                           : dateStr;
                     return (
-                      <div key={dateStr} className="space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
-                            {label}
-                          </h3>
+                      <div key={dateStr} className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-zinc-300">
+                              {label}
+                            </h3>
+                            <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-md bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-zinc-400">
+                              {events.length}
+                            </span>
+                          </div>
                           {wasChecked && (
                             <Pill text="🔍 Checked" tone="blue" />
                           )}
                         </div>
 
-                        {events.map((evt) => {
-                          const isNineAmSlot =
-                            dateStr === '2026-12-01' && evt.startTime === '09:00';
-                          const isModifiedDentistSlot =
-                            isNineAmSlot && feedback.hasRescheduledDentist;
-                          const isNewlyBooked = !INITIAL_EVENT_IDS.has(evt.id);
+                        <div className="relative pl-3.5 border-l-2 border-slate-200 dark:border-slate-700/60 space-y-2">
+                          {events.map((evt) => {
+                            const isNineAmSlot =
+                              dateStr === '2026-12-01' &&
+                              evt.startTime === '09:00';
+                            const isModifiedDentistSlot =
+                              isNineAmSlot && feedback.hasRescheduledDentist;
+                            const isNewlyBooked = !INITIAL_EVENT_IDS.has(
+                              evt.id
+                            );
 
-                          return (
-                            <div
-                              key={evt.id}
-                              className={`rounded-xl p-2.5 bg-white dark:bg-[#131c31] border ${
-                                isNewlyBooked
-                                  ? 'border-emerald-500/50 ring-1 ring-emerald-500/30'
-                                  : isModifiedDentistSlot
-                                    ? 'border-amber-500/45 ring-1 ring-amber-500/25'
-                                    : 'border-slate-200/90 dark:border-slate-700/50'
-                              } ${
-                                flashingTabs.has('calendar') &&
-                                (isNewlyBooked || isModifiedDentistSlot)
-                                  ? 'animate-flash-ring'
-                                  : ''
-                              } card-hover`}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-[11px] font-mono text-blue-600 dark:text-blue-300">
-                                  {evt.startTime} – {evt.endTime}
-                                </span>
-                                {isNewlyBooked ? (
-                                  <Pill text="✨ Booked" tone="emerald" />
-                                ) : isModifiedDentistSlot ? (
-                                  <Pill
-                                    text={
-                                      feedback.hasConflictError
-                                        ? '⚠️ Conflict • Dentist Moved'
-                                        : '🔄 Dentist Rescheduled'
-                                    }
-                                    tone="amber"
-                                  />
-                                ) : evt.location ? (
-                                  <span className="text-[10px] text-slate-500 dark:text-zinc-500 truncate">
-                                    {evt.location}
+                            const dotColor = isNewlyBooked
+                              ? 'bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.85)]'
+                              : isModifiedDentistSlot
+                                ? 'bg-amber-500 shadow-[0_0_6px_rgba(245,158,11,0.85)]'
+                                : 'bg-blue-500';
+
+                            return (
+                              <div
+                                key={evt.id}
+                                className={`relative rounded-xl p-2.5 bg-white dark:bg-[#131c31] border ${
+                                  isNewlyBooked
+                                    ? 'border-emerald-500/50 ring-1 ring-emerald-500/30'
+                                    : isModifiedDentistSlot
+                                      ? 'border-amber-500/45 ring-1 ring-amber-500/25'
+                                      : 'border-slate-200/90 dark:border-slate-700/50'
+                                } ${
+                                  flashingTabs.has('calendar') &&
+                                  (isNewlyBooked || isModifiedDentistSlot)
+                                    ? 'animate-flash-ring'
+                                    : ''
+                                } card-hover`}
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className={`absolute -left-[19px] top-3.5 w-2 h-2 rounded-full ring-2 ring-white dark:ring-[#0f1627] ${dotColor}`}
+                                />
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md bg-blue-500/10 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/20">
+                                    {evt.startTime} – {evt.endTime}
                                   </span>
-                                ) : null}
-                              </div>
-                              <p className="text-xs font-semibold text-slate-900 dark:text-white mt-1">
-                                {evt.title}
-                              </p>
-                              {evt.notes && (
-                                <p className="text-[11px] text-slate-600 dark:text-zinc-400 mt-0.5">
-                                  {evt.notes}
+                                  {isNewlyBooked ? (
+                                    <Pill text="✨ Booked" tone="emerald" />
+                                  ) : isModifiedDentistSlot ? (
+                                    <Pill
+                                      text={
+                                        feedback.hasConflictError
+                                          ? '⚠️ Conflict • Moved'
+                                          : '🔄 Rescheduled'
+                                      }
+                                      tone="amber"
+                                    />
+                                  ) : evt.location ? (
+                                    <span className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">
+                                      📍 {evt.location}
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <p className="text-xs font-semibold text-slate-900 dark:text-white mt-1.5">
+                                  {evt.title}
                                 </p>
-                              )}
-                            </div>
-                          );
-                        })}
+                                {evt.notes && (
+                                  <p className="text-[11px] text-slate-600 dark:text-zinc-400 mt-0.5">
+                                    {evt.notes}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
 
-                        {/* Pending HITL Gate Calendar Bookings Preview */}
-                        {pendingForDay.map((appr) => (
-                          <div
-                            key={appr.id}
-                            className="rounded-xl p-2.5 bg-purple-500/10 border border-dashed border-purple-500/50 animate-slideUp"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-mono text-purple-700 dark:text-purple-300">
-                                {String(appr.args.time ?? '')} (
-                                {String(appr.args.duration ?? 60)}m)
-                              </span>
-                              <Pill text="⏳ Modified • Queued" tone="purple" />
+                          {/* Pending HITL Gate Calendar Bookings Preview */}
+                          {pendingForDay.map((appr) => (
+                            <div
+                              key={appr.id}
+                              className="relative rounded-xl p-2.5 bg-purple-500/10 border border-dashed border-purple-500/50 animate-slideUp"
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="absolute -left-[19px] top-3.5 w-2 h-2 rounded-full bg-purple-500 ring-2 ring-white dark:ring-[#0f1627] animate-pulse"
+                              />
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/25">
+                                  {String(appr.args.time ?? '')} (
+                                  {String(appr.args.duration ?? 60)}m)
+                                </span>
+                                <Pill text="⏳ Queued" tone="purple" />
+                              </div>
+                              <p className="text-xs font-semibold text-slate-900 dark:text-white mt-1.5">
+                                {String(appr.args.title ?? 'Proposed Event')}
+                              </p>
+                              <p className="text-[10px] text-slate-600 dark:text-zinc-400 mt-0.5">
+                                Approve in the right panel to confirm on calendar.
+                              </p>
                             </div>
-                            <p className="text-xs font-semibold text-slate-900 dark:text-white mt-1">
-                              {String(appr.args.title ?? 'Proposed Event')}
-                            </p>
-                            <p className="text-[10px] text-slate-600 dark:text-zinc-400 mt-0.5">
-                              Approve in the right panel to confirm on calendar.
-                            </p>
-                          </div>
-                        ))}
+                          ))}
+                        </div>
                       </div>
                     );
                   })}
