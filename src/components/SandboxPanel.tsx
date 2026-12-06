@@ -89,6 +89,7 @@ export default function SandboxPanel({
 }: SandboxPanelProps) {
   const [activeTab, setActiveTab] = useState<TabKey>('inbox');
   const [expandedEmail, setExpandedEmail] = useState<string | null>(null);
+  const [expandedOutboxId, setExpandedOutboxId] = useState<string | null>(null);
   const [newRule, setNewRule] = useState('');
   const [savingRule, setSavingRule] = useState(false);
   const [resetting, setResetting] = useState(false);
@@ -590,48 +591,94 @@ export default function SandboxPanel({
 
                 {(data.drafts.length > 0 || data.sent_emails.length > 0) && (
                   <div className="pt-2 border-t border-slate-200 dark:border-white/10 space-y-2">
-                    {data.drafts.length > 0 && (
-                      <div className="rounded-xl p-2.5 bg-blue-500/10 dark:bg-blue-500/5 border border-blue-500/25">
-                        <p className="text-[11px] font-semibold text-blue-700 dark:text-blue-300 mb-1">
-                          📝 Saved Drafts ({data.drafts.length})
-                        </p>
-                        {data.drafts.map((d) => (
-                          <div
-                            key={d.id}
-                            className="text-[11px] text-slate-700 dark:text-zinc-300 mt-1 border-t border-slate-200/60 dark:border-white/5 pt-1"
+                    {[
+                      {
+                        title: `📝 Saved Drafts (${data.drafts.length})`,
+                        wrapperClass:
+                          'bg-blue-500/10 dark:bg-blue-500/5 border-blue-500/25',
+                        titleClass: 'text-blue-700 dark:text-blue-300',
+                        items: data.drafts.map((d) => ({
+                          id: d.id,
+                          to: d.to,
+                          subject: d.subject,
+                          body: d.body,
+                          time: d.createdAt,
+                        })),
+                      },
+                      {
+                        title: `✉️ Sent Emails (${data.sent_emails.length})`,
+                        wrapperClass:
+                          'bg-emerald-500/10 dark:bg-emerald-500/5 border-emerald-500/25',
+                        titleClass: 'text-emerald-700 dark:text-emerald-300',
+                        items: data.sent_emails.map((s) => ({
+                          id: s.id,
+                          to: s.to,
+                          subject: s.subject,
+                          body: s.body,
+                          time: s.sentAt,
+                        })),
+                      },
+                    ]
+                      .filter((group) => group.items.length > 0)
+                      .map((group) => (
+                        <div
+                          key={group.title}
+                          className={`rounded-xl p-2.5 border ${group.wrapperClass}`}
+                        >
+                          <p
+                            className={`text-[11px] font-semibold mb-1 ${group.titleClass}`}
                           >
-                            <span className="text-slate-500 dark:text-zinc-400">
-                              To: {d.to}
-                            </span>{' '}
-                            —{' '}
-                            <span className="font-medium text-slate-900 dark:text-white">
-                              {d.subject}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    {data.sent_emails.length > 0 && (
-                      <div className="rounded-xl p-2.5 bg-emerald-500/10 dark:bg-emerald-500/5 border border-emerald-500/25">
-                        <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 mb-1">
-                          ✉️ Sent Emails ({data.sent_emails.length})
-                        </p>
-                        {data.sent_emails.map((s) => (
-                          <div
-                            key={s.id}
-                            className="text-[11px] text-slate-700 dark:text-zinc-300 mt-1 border-t border-slate-200/60 dark:border-white/5 pt-1"
-                          >
-                            <span className="text-slate-500 dark:text-zinc-400">
-                              To: {s.to}
-                            </span>{' '}
-                            —{' '}
-                            <span className="font-medium text-slate-900 dark:text-white">
-                              {s.subject}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                            {group.title}
+                          </p>
+                          {group.items.map((item) => {
+                            const isOpen = expandedOutboxId === item.id;
+                            return (
+                              <div
+                                key={item.id}
+                                className="text-[11px] text-slate-700 dark:text-zinc-300 mt-1 border-t border-slate-200/60 dark:border-white/5 pt-1"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedOutboxId(isOpen ? null : item.id)
+                                  }
+                                  aria-expanded={isOpen}
+                                  className="w-full flex items-start justify-between gap-2 text-left cursor-pointer hover:opacity-90 py-0.5"
+                                >
+                                  <span className="min-w-0 flex-1">
+                                    <span className="text-slate-500 dark:text-zinc-400">
+                                      To: {item.to}
+                                    </span>{' '}
+                                    —{' '}
+                                    <span className="font-medium text-slate-900 dark:text-white">
+                                      {item.subject}
+                                    </span>
+                                  </span>
+                                  <svg
+                                    viewBox="0 0 20 20"
+                                    fill="currentColor"
+                                    aria-hidden="true"
+                                    className={`w-4 h-4 shrink-0 text-slate-500 dark:text-zinc-400 transition-transform duration-200 mt-0.5 ${
+                                      isOpen ? 'rotate-180' : ''
+                                    }`}
+                                  >
+                                    <path
+                                      fillRule="evenodd"
+                                      d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
+                                      clipRule="evenodd"
+                                    />
+                                  </svg>
+                                </button>
+                                {isOpen && (
+                                  <div className="mt-1.5 p-2 rounded-lg bg-white/90 dark:bg-[#090e1c]/85 border border-slate-200/80 dark:border-slate-700/50 text-[11px] text-slate-700 dark:text-zinc-200 whitespace-pre-wrap leading-relaxed animate-fadeIn">
+                                    {item.body}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ))}
                   </div>
                 )}
               </div>
