@@ -2,7 +2,13 @@
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import type { SandboxSnapshot, TraceStep } from '@/types/sandbox';
-import { getActiveCalendarRules } from '@/lib/policies';
+import {
+  analyzeMonthlyBills,
+  getActiveCalendarRules,
+  isCalendarRule,
+  parseBillAnomalyThreshold,
+  parseSpendingThresholdRule,
+} from '@/lib/policies';
 
 interface SandboxPanelProps {
   data: SandboxSnapshot | null;
@@ -302,14 +308,36 @@ export default function SandboxPanel({
   }): { text: string; tone: 'blue' | 'amber' | 'emerald' | 'purple' | 'slate' } | null => {
     if (!data) return null;
     const senderDomain = email.from.split('@')[1]?.toLowerCase() ?? '';
+    const domainPrefix = senderDomain.split('.')[0] ?? '';
     const senderLocal = email.from.split('@')[0]?.toLowerCase() ?? '';
+    const genericLocals = new Set([
+      'noreply',
+      'no-reply',
+      'support',
+      'billing',
+      'info',
+      'admin',
+      'reception',
+    ]);
+    const localToken = senderLocal.split('.')[0] ?? '';
+
     const matchesTarget = (to: string, subj: string, body: string) => {
       const hay = `${to} ${subj} ${body}`.toLowerCase();
       if (to.toLowerCase() === email.from.toLowerCase()) return true;
-      if (senderDomain && senderDomain !== 'gmail.com' && hay.includes(senderDomain.split('.')[0])) {
+      if (
+        senderDomain &&
+        senderDomain !== 'gmail.com' &&
+        domainPrefix.length >= 3 &&
+        hay.includes(domainPrefix)
+      ) {
         return true;
       }
-      if (senderLocal && hay.includes(senderLocal.split('.')[0]) && senderLocal.length > 3) {
+      if (
+        localToken.length > 3 &&
+        !genericLocals.has(senderLocal) &&
+        !genericLocals.has(localToken) &&
+        hay.includes(localToken)
+      ) {
         return true;
       }
       if (email.body.includes('ORD-8821') && hay.includes('ord-8821')) {
@@ -396,25 +424,30 @@ export default function SandboxPanel({
     },
   ];
 
-  const isBillAnomalous = (vendor: string, amount: number): string | null => {
-    if (!data) return null;
-    const historyGroups = Object.values(data.finance.monthlyBillHistory);
-    for (const entries of historyGroups) {
-      const match = entries.find(
-        (e) =>
-          vendor.toLowerCase().includes(e.vendor.toLowerCase()) ||
-          e.vendor.toLowerCase().includes(vendor.toLowerCase().split(' ')[0])
-      );
-      if (match && entries.length >= 2) {
-        const sorted = [...entries].sort((a, b) =>
-          a.month.localeCompare(b.month)
-        );
-        const prior = sorted.slice(0, -1);
-        const avg = prior.reduce((s, e) => s + e.amount, 0) / prior.length;
-        if (avg > 0 && (amount - avg) / avg > 0.15) {
-          const pct = Math.round(((amount - avg) / avg) * 100);
-          return `+${pct}% vs avg ₹${Math.round(avg).toLocaleString('en-IN')}`;
-        }
+  const billAnalysisMap = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof analyzeMonthlyBills>[number]>();
+    if (!data) return map;
+    for (const item of analyzeMonthlyBills(
+      data.finance.monthlyBillHistory,
+      data.memory
+    )) {
+      map.set(item.vendor.toLowerCase(), item);
+      map.set(item.category.toLowerCase(), item);
+    }
+    return map;
+  }, [data]);
+
+  const isBillAnomalous = (vendor: string): string | null => {
+    const vLower = vendor.toLowerCase();
+    for (const item of billAnalysisMap.values()) {
+      const itemVendor = item.vendor.toLowerCase();
+      const firstWord = itemVendor.split(/\s+/)[0] ?? '';
+      if (
+        item.isAnomaly &&
+        (vLower.includes(itemVendor) ||
+          (firstWord.length >= 3 && vLower.includes(firstWord)))
+      ) {
+        return `+${item.percentChange}% vs avg ₹${item.previousThreeMonthAvg.toLocaleString('en-IN')}`;
       }
     }
     return null;
@@ -635,18 +668,20 @@ export default function SandboxPanel({
                   </h3>
                   <div className="space-y-1.5">
                     {data.finance.upcomingDues.map((due, idx) => {
-                      const anomaly = isBillAnomalous(due.vendor, due.amount);
-                      const paymentApproval = data.approvals.find(
-                        (a) =>
-                          a.tool === 'approve_payment' &&
-                          due.vendor
-                            .toLowerCase()
-                            .includes(
-                              String(a.args.vendor ?? '')
-                                .toLowerCase()
-                                .split(' ')[0]
-                            )
-                      );
+                      const anomaly = isBillAnomalous(due.vendor);
+                      const paymentApproval = data.approvals.find((a) => {
+                        if (a.tool !== 'approve_payment') return false;
+                        const argVendor = String(a.args.vendor ?? '')
+                          .trim()
+                          .toLowerCase();
+                        if (!argVendor) return false;
+                        const firstToken = argVendor.split(/\s+/)[0] ?? '';
+                        const dueLower = due.vendor.toLowerCase();
+                        return (
+                          dueLower.includes(argVendor) ||
+                          (firstToken.length >= 2 && dueLower.includes(firstToken))
+                        );
+                      });
                       return (
                         <div
                           key={idx}
@@ -912,7 +947,7 @@ export default function SandboxPanel({
                           );
                         })}
 
-                        {/* Pending Tier 2 Calendar Bookings Preview */}
+                        {/* Pending HITL Gate Calendar Bookings Preview */}
                         {pendingForDay.map((appr) => (
                           <div
                             key={appr.id}
@@ -962,22 +997,27 @@ export default function SandboxPanel({
                 {data.memory.map((rule) => {
                   const lower = rule.rule.toLowerCase();
                   const isNewRule = !INITIAL_RULE_IDS.has(rule.id);
+                  const billRule = parseBillAnomalyThreshold(data.memory);
+                  const spendRule = parseSpendingThresholdRule(data.memory);
                   const isEnforced =
-                    (lower.includes('before 10') &&
+                    (isCalendarRule(rule.rule) &&
                       (feedback.hasPolicyError ||
                         feedback.checkedDates.size > 0)) ||
-                    (lower.includes('15%') &&
+                    (billRule?.rule.id === rule.id &&
                       feedback.anomalousCategories.size > 0) ||
                     (lower.includes('order id') &&
                       (data.drafts.some((d) => d.body.includes('ORD-8821')) ||
+                        data.sent_emails.some((s) =>
+                          s.body.includes('ORD-8821')
+                        ) ||
                         data.approvals.some((a) =>
                           String(a.args.body ?? '').includes('ORD-8821')
                         ))) ||
-                    (lower.includes('500') &&
+                    (spendRule?.rule.id === rule.id &&
                       data.approvals.some(
                         (a) =>
                           a.tool === 'approve_payment' &&
-                          Number(a.args.amount ?? 0) > 500
+                          Number(a.args.amount ?? 0) > spendRule.threshold
                       ));
 
                   return (

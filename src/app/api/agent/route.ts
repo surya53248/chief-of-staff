@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { runAgent, type ChatHistoryTurn } from '@/lib/agent';
 
+export const maxDuration = 60;
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
@@ -12,7 +14,7 @@ export async function POST(request: NextRequest) {
 
     const safeHistory = Array.isArray(history) ? history : [];
 
-    if (!message || typeof message !== 'string') {
+    if (!message || typeof message !== 'string' || !message.trim()) {
       return NextResponse.json(
         { error: 'Missing or invalid "message" field.' },
         { status: 400 }

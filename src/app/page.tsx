@@ -5,6 +5,7 @@ import LandingHero from '@/components/LandingHero';
 import SandboxPanel from '@/components/SandboxPanel';
 import CommandPanel, { type ChatTurn } from '@/components/CommandPanel';
 import ApprovalQueuePanel from '@/components/ApprovalQueuePanel';
+import { parseSpendingThresholdRule } from '@/lib/policies';
 import type { Approval, SandboxSnapshot, TraceStep } from '@/types/sandbox';
 
 type MobileView = 'command' | 'sandbox' | 'approvals';
@@ -166,55 +167,73 @@ export default function DashboardPage() {
       const decoder = new TextDecoder();
       let buffer = '';
 
+      const processNdjsonLine = (rawLine: string) => {
+        const trimmed = rawLine.trim();
+        if (!trimmed) return;
+        const payload = JSON.parse(trimmed) as
+          | { event: 'step'; step: TraceStep }
+          | {
+              event: 'done';
+              response: string;
+              trace: TraceStep[];
+              approvals: Approval[];
+            }
+          | { event: 'error'; error: string };
+
+        if (payload.event === 'step') {
+          setTurns((prev) =>
+            prev.map((t) =>
+              t.id === turnId
+                ? { ...t, trace: [...t.trace, payload.step] }
+                : t
+            )
+          );
+          if (payload.step.type === 'approval_queued') {
+            fetchApprovals();
+          }
+        } else if (payload.event === 'done') {
+          setTurns((prev) =>
+            prev.map((t) =>
+              t.id === turnId
+                ? {
+                    ...t,
+                    trace: payload.trace,
+                    response: payload.response,
+                    status: 'done',
+                  }
+                : t
+            )
+          );
+        } else if (payload.event === 'error') {
+          throw new Error(payload.error);
+        }
+      };
+
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop() ?? '';
-
         for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed) continue;
-          const payload = JSON.parse(trimmed) as
-            | { event: 'step'; step: TraceStep }
-            | {
-                event: 'done';
-                response: string;
-                trace: TraceStep[];
-                approvals: Approval[];
-              }
-            | { event: 'error'; error: string };
-
-          if (payload.event === 'step') {
-            setTurns((prev) =>
-              prev.map((t) =>
-                t.id === turnId
-                  ? { ...t, trace: [...t.trace, payload.step] }
-                  : t
-              )
-            );
-            if (payload.step.type === 'approval_queued') {
-              fetchApprovals();
-            }
-          } else if (payload.event === 'done') {
-            setTurns((prev) =>
-              prev.map((t) =>
-                t.id === turnId
-                  ? {
-                      ...t,
-                      trace: payload.trace,
-                      response: payload.response,
-                      status: 'done',
-                    }
-                  : t
-              )
-            );
-          } else if (payload.event === 'error') {
-            throw new Error(payload.error);
-          }
+          processNdjsonLine(line);
         }
       }
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        processNdjsonLine(buffer);
+      }
+      setTurns((prev) =>
+        prev.map((t) =>
+          t.id === turnId && t.status === 'running'
+            ? {
+                ...t,
+                status: 'error',
+                error: 'Stream ended before receiving a final response.',
+              }
+            : t
+        )
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Agent execution failed.';
       setTurns((prev) =>
@@ -278,6 +297,10 @@ export default function DashboardPage() {
 
   const latestTraceSteps =
     turns.length > 0 ? turns[turns.length - 1].trace : [];
+
+  const spendingThreshold = sandbox
+    ? (parseSpendingThresholdRule(sandbox.memory)?.threshold ?? null)
+    : 500;
 
   const columnRevealBase =
     'transition-all duration-1000 ease-out motion-reduce:transition-none motion-reduce:opacity-100 motion-reduce:translate-y-0';
@@ -351,7 +374,10 @@ export default function DashboardPage() {
       </header>
 
       {/* Page 1: Landing Hero */}
-      <LandingHero onEnterWorkspace={scrollToWorkspace} />
+      <LandingHero
+        onEnterWorkspace={scrollToWorkspace}
+        spendingThreshold={spendingThreshold}
+      />
 
       {/* Page 2: Interactive 3-Column Live Workspace (Scroll-Triggered Reveal Once) */}
       <section
@@ -369,7 +395,7 @@ export default function DashboardPage() {
               <span>Live Workspace</span>
             </span>
             <p className="text-xs text-slate-700 dark:text-zinc-300 hidden sm:block">
-              Inspect sandbox state, trigger autonomous tasks, and approve Tier 2 actions
+              Inspect sandbox state, trigger autonomous tasks, and approve HITL Gate actions
             </p>
           </div>
 
@@ -453,6 +479,7 @@ export default function DashboardPage() {
               onClearHistory={() => setTurns([])}
               pendingApprovalsCount={pendingCount}
               onOpenApprovalsMobile={() => setMobileView('approvals')}
+              spendingThreshold={spendingThreshold}
             />
           </div>
 

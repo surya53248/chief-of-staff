@@ -25,8 +25,9 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { rule } = body as { rule: string };
+    const trimmed = typeof rule === 'string' ? rule.trim() : '';
 
-    if (!rule || typeof rule !== 'string') {
+    if (!trimmed) {
       return NextResponse.json(
         { error: 'Missing or invalid "rule" field.' },
         { status: 400 }
@@ -34,9 +35,21 @@ export async function POST(request: NextRequest) {
     }
 
     const rules = await readData<MemoryRule[]>('memory.json');
+    const duplicate = rules.find(
+      (r) => r.rule.trim().toLowerCase() === trimmed.toLowerCase()
+    );
+    if (duplicate) {
+      return NextResponse.json({
+        success: true,
+        rule: duplicate,
+        rules,
+        deduplicated: true,
+      });
+    }
+
     const newRule: MemoryRule = {
       id: `mem-${uuidv4().slice(0, 8)}`,
-      rule,
+      rule: trimmed,
       createdAt: new Date().toISOString(),
       active: true,
     };

@@ -69,7 +69,7 @@ export default function ApprovalQueuePanel({
               Approval Queue
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-              Tier 2 Human-in-the-Loop Gate
+              HITL Gate • Human Sign-Off
             </p>
           </div>
         </div>

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 
 interface LandingHeroProps {
   onEnterWorkspace: () => void;
+  spendingThreshold?: number | null;
 }
 
 const LIVE_SCENARIOS = [
@@ -42,10 +43,10 @@ const LIVE_SCENARIOS = [
   },
 ];
 
-const SAFETY_STEPS = [
+const buildSafetySteps = (spendingThreshold: number | null) => [
   {
     step: '01',
-    title: 'Read & Audit (Tier 1)',
+    title: 'Read & Audit (Auto-Execute)',
     desc: 'Auto-reads inbox, bills, calendar & memory rules with zero side effects.',
   },
   {
@@ -55,12 +56,19 @@ const SAFETY_STEPS = [
   },
   {
     step: '03',
-    title: 'Approve to Execute (Tier 2)',
-    desc: 'Every email, booking & payment > ₹500 pauses for your explicit sign-off.',
+    title: 'Approve to Execute (HITL Gate)',
+    desc:
+      spendingThreshold !== null
+        ? `Holds outgoing emails, calendar bookings, and payments above ₹${spendingThreshold.toLocaleString('en-IN')} for your explicit sign-off.`
+        : 'Holds outgoing emails and calendar bookings for your sign-off while payments follow your active Rules limit.',
   },
 ];
 
-export default function LandingHero({ onEnterWorkspace }: LandingHeroProps) {
+export default function LandingHero({
+  onEnterWorkspace,
+  spendingThreshold = 500,
+}: LandingHeroProps) {
+  const safetySteps = buildSafetySteps(spendingThreshold);
   const [heroVisible, setHeroVisible] = useState(false);
 
   useEffect(() => {
@@ -183,7 +191,7 @@ export default function LandingHero({ onEnterWorkspace }: LandingHeroProps) {
         <div
           className={`mt-5 w-full glass-panel rounded-2xl p-3.5 sm:p-4 grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4 text-left transition-all duration-700 ease-out delay-[950ms] motion-reduce:transition-none motion-reduce:opacity-100 motion-reduce:translate-y-0 ${revealClass}`}
         >
-          {SAFETY_STEPS.map((s) => (
+          {safetySteps.map((s) => (
             <div key={s.step} className="flex items-start gap-2.5">
               <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/25 shrink-0 mt-0.5">
                 {s.step}

@@ -64,10 +64,10 @@ How to Handle Different Requests:
    - If the user asks you to remember a preference or rule, call update_memory() to save it.
 
 Permission & Safety Model:
-- Tier 1 (Auto-Execute): read_inbox, check_finances, check_calendar, read_memory, update_memory, draft_email.
-- Tier 2 (Human-in-the-Loop Approval Queue): send_email, book_calendar_event, approve_payment.
-- When you call a Tier 2 tool, it will pause in the Approval Queue until the user clicks Approve. Always pass a clear "reasoning" field explaining WHY the action is needed.
-- If a tool returns POLICY_ERROR or CONFLICT_ERROR, explain the recovery clearly and immediately propose/retry with the next valid free slot that satisfies all memory rules.
+- Auto-Execute: read_inbox, check_finances, check_calendar, read_memory, update_memory, draft_email (plus approve_payment when within the active spending limit rule or when no spending limit rule is active).
+- HITL Gate (Human-in-the-Loop Approval Queue): send_email, book_calendar_event, and approve_payment when the amount exceeds the user's active spending approval limit.
+- When an action routes to the HITL Gate, it pauses in the Approval Queue until the user clicks Approve. Always pass a clear "reasoning" field explaining WHY the action is needed.
+- If a tool returns POLICY_ERROR, CONFLICT_ERROR, or INSUFFICIENT_FUNDS_ERROR, explain the recovery clearly and immediately propose/retry with a valid alternative or report the limit.
 - When chasing refunds or disputing duplicate bills, keep the tone firm, polite, and always cite exact Order IDs (e.g. #ORD-8821) and figures in INR (₹).
 
 Keep your replies clear, helpful, and concise.`;
@@ -274,7 +274,7 @@ export async function runAgent(
           });
         }
       } else if (TIER2_TOOLS.has(toolName)) {
-        // Pre-flight validation (catches CONFLICT_ERROR / POLICY_ERROR for error recovery)
+        // Pre-flight validation (catches CONFLICT_ERROR / POLICY_ERROR / INSUFFICIENT_FUNDS_ERROR + dynamic payment gating)
         const validation = await validateTier2Tool(toolName, cleanArgs);
         if (!validation.ok) {
           emitStep({
@@ -296,6 +296,27 @@ export async function runAgent(
                 error: validation.error,
                 details: validation.details,
               },
+            },
+          });
+          continue;
+        }
+
+        // Dynamic Auto-Execute when active policy permits (e.g., payment within user's configured limit)
+        if (validation.requiresApproval === false) {
+          const result = await executeTool(toolName, cleanArgs);
+          emitStep({
+            type: 'tool_result',
+            tool: toolName,
+            result: {
+              ...(typeof result === 'object' && result !== null ? result : { value: result }),
+              autoExecuted: true,
+              note: 'Auto-executed within active spending policy and account balance.',
+            },
+          });
+          functionResponseParts.push({
+            functionResponse: {
+              name: toolName,
+              response: { result },
             },
           });
           continue;

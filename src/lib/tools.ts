@@ -1,6 +1,11 @@
 import { Type, type FunctionDeclaration } from '@google/genai';
 import { readData, writeData } from '@/lib/sandbox';
-import { parseCalendarTimeConstraints } from '@/lib/policies';
+import {
+  analyzeMonthlyBills,
+  parseCalendarTimeConstraints,
+  parseSpendingThresholdRule,
+  type BillAnalysisItem,
+} from '@/lib/policies';
 import { v4 as uuidv4 } from 'uuid';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -115,7 +120,21 @@ export const TIER2_TOOLS = new Set([
   'approve_payment',
 ]);
 
-// ─── Time & Policy Helpers ───────────────────────────────────────────────────
+// ─── Time, Date & Policy Helpers ─────────────────────────────────────────────
+
+function isValidIsoDate(dateStr: string): boolean {
+  const match = dateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return (
+    d.getUTCFullYear() === year &&
+    d.getUTCMonth() === month - 1 &&
+    d.getUTCDate() === day
+  );
+}
 
 function timeToMinutes(t: string): number {
   const match = t.trim().match(/^(\d{1,2}):(\d{2})$/);
@@ -147,8 +166,12 @@ function computeFreeSlots(
   for (const evt of sorted) {
     const evtStart = timeToMinutes(evt.startTime);
     const evtEnd = timeToMinutes(evt.endTime);
-    if (evtStart > cursor) {
-      slots.push({ start: minutesToTime(cursor), end: minutesToTime(evtStart) });
+    if (Number.isNaN(evtStart) || Number.isNaN(evtEnd)) continue;
+    if (evtStart > cursor && cursor < endOfDay) {
+      slots.push({
+        start: minutesToTime(cursor),
+        end: minutesToTime(Math.min(evtStart, endOfDay)),
+      });
     }
     cursor = Math.max(cursor, evtEnd);
   }
@@ -184,15 +207,7 @@ function getAllowedWorkWindow(rules: MemoryRule[]): {
   };
 }
 
-function hasSpendingThresholdRule(rules: MemoryRule[]): MemoryRule | undefined {
-  return rules.find((rule) => {
-    if (!rule.active) return false;
-    const lower = rule.rule.toLowerCase();
-    return lower.includes('500') && (lower.includes('spend') || lower.includes('approval') || lower.includes('amount'));
-  });
-}
-
-// ─── Tier 1 Tool Implementations ─────────────────────────────────────────────
+// ─── Execution Mode Tool Implementations (Auto-Execute) ──────────────────────
 
 async function read_inbox(): Promise<{ emails: Email[] }> {
   const emails = await readData<Email[]>('inbox.json');
@@ -200,40 +215,13 @@ async function read_inbox(): Promise<{ emails: Email[] }> {
 }
 
 async function check_finances(): Promise<
-  FinanceData & {
-    billAnalysis: Array<{
-      category: string;
-      vendor: string;
-      previousThreeMonthAvg: number;
-      latestMonth: string;
-      latestAmount: number;
-      percentChange: number;
-      isAnomaly: boolean;
-    }>;
-  }
+  FinanceData & { billAnalysis: BillAnalysisItem[] }
 > {
-  const data = await readData<FinanceData>('finance.json');
-  const billAnalysis = Object.entries(data.monthlyBillHistory).map(
-    ([category, entries]) => {
-      const sorted = [...entries].sort((a, b) => a.month.localeCompare(b.month));
-      const latest = sorted[sorted.length - 1];
-      const priorThree = sorted.slice(Math.max(0, sorted.length - 4), sorted.length - 1);
-      const avg =
-        priorThree.length > 0
-          ? priorThree.reduce((sum, e) => sum + e.amount, 0) / priorThree.length
-          : latest?.amount ?? 0;
-      const percentChange = avg > 0 ? Math.round(((latest.amount - avg) / avg) * 100) : 0;
-      return {
-        category,
-        vendor: latest?.vendor ?? category,
-        previousThreeMonthAvg: Math.round(avg),
-        latestMonth: latest?.month ?? '',
-        latestAmount: latest?.amount ?? 0,
-        percentChange,
-        isAnomaly: percentChange > 15,
-      };
-    }
-  );
+  const [data, rules] = await Promise.all([
+    readData<FinanceData>('finance.json'),
+    readData<MemoryRule[]>('memory.json'),
+  ]);
+  const billAnalysis = analyzeMonthlyBills(data.monthlyBillHistory, rules);
   return { ...data, billAnalysis };
 }
 
@@ -245,12 +233,26 @@ async function check_calendar(args: {
   freeSlots: { start: string; end: string }[];
   policyCompliantFreeSlots: { start: string; end: string }[];
   policyNote?: string;
+  error?: string;
+  errorCode?: string;
 }> {
+  const dateStr = String(args.date ?? '').trim();
+  if (!isValidIsoDate(dateStr)) {
+    return {
+      date: dateStr,
+      events: [],
+      freeSlots: [],
+      policyCompliantFreeSlots: [],
+      errorCode: 'INVALID_INPUT',
+      error: `INVALID_INPUT: Invalid date "${args.date}". Use YYYY-MM-DD format (e.g., 2026-12-01).`,
+    };
+  }
+
   const [all, rules] = await Promise.all([
     readData<CalendarEvent[]>('calendar.json'),
     readData<MemoryRule[]>('memory.json'),
   ]);
-  const dayEvents = all.filter((e) => e.date === args.date);
+  const dayEvents = all.filter((e) => e.date === dateStr);
   const freeSlots = computeFreeSlots(dayEvents);
 
   const { workStart, workEnd, constraints } = getAllowedWorkWindow(rules);
@@ -260,7 +262,7 @@ async function check_calendar(args: {
       : freeSlots;
 
   return {
-    date: args.date,
+    date: dateStr,
     events: dayEvents,
     freeSlots,
     policyCompliantFreeSlots,
@@ -281,11 +283,30 @@ async function read_memory(): Promise<{ rules: MemoryRule[] }> {
 
 async function update_memory(args: {
   rule: string;
-}): Promise<{ success: boolean; rule: MemoryRule }> {
+}): Promise<
+  | { success: true; rule: MemoryRule; deduplicated?: boolean }
+  | { success: false; error: string; errorCode: string }
+> {
+  const trimmed = String(args.rule ?? '').trim();
+  if (!trimmed) {
+    return {
+      success: false,
+      errorCode: 'INVALID_INPUT',
+      error: 'INVALID_INPUT: Memory rule cannot be empty.',
+    };
+  }
+
   const rules = await readData<MemoryRule[]>('memory.json');
+  const existing = rules.find(
+    (r) => r.rule.trim().toLowerCase() === trimmed.toLowerCase()
+  );
+  if (existing) {
+    return { success: true, rule: existing, deduplicated: true };
+  }
+
   const newRule: MemoryRule = {
     id: `mem-${uuidv4().slice(0, 8)}`,
-    rule: args.rule,
+    rule: trimmed,
     createdAt: new Date().toISOString(),
     active: true,
   };
@@ -294,17 +315,49 @@ async function update_memory(args: {
   return { success: true, rule: newRule };
 }
 
+function validateEmailPayload(args: {
+  to: string;
+  subject: string;
+  body: string;
+}): { valid: true } | { valid: false; error: string } {
+  const to = String(args.to ?? '').trim();
+  const subject = String(args.subject ?? '').trim();
+  const body = String(args.body ?? '').trim();
+
+  if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+    return {
+      valid: false,
+      error: `INVALID_INPUT: Invalid recipient email "${args.to}".`,
+    };
+  }
+  if (!subject) {
+    return { valid: false, error: 'INVALID_INPUT: Email subject cannot be empty.' };
+  }
+  if (!body) {
+    return { valid: false, error: 'INVALID_INPUT: Email body cannot be empty.' };
+  }
+  return { valid: true };
+}
+
 async function draft_email(args: {
   to: string;
   subject: string;
   body: string;
-}): Promise<{ success: boolean; draft: Draft }> {
+}): Promise<
+  | { success: true; draft: Draft }
+  | { success: false; error: string; errorCode: string }
+> {
+  const check = validateEmailPayload(args);
+  if (!check.valid) {
+    return { success: false, errorCode: 'INVALID_INPUT', error: check.error };
+  }
+
   const drafts = await readData<Draft[]>('drafts.json');
   const newDraft: Draft = {
     id: `draft-${uuidv4().slice(0, 8)}`,
-    to: args.to,
-    subject: args.subject,
-    body: args.body,
+    to: args.to.trim(),
+    subject: args.subject.trim(),
+    body: args.body.trim(),
     createdAt: new Date().toISOString(),
   };
   drafts.push(newDraft);
@@ -312,7 +365,7 @@ async function draft_email(args: {
   return { success: true, draft: newDraft };
 }
 
-// ─── Tier 2 Validation & Implementations ─────────────────────────────────────
+// ─── HITL Gate Validation & Implementations ─────────────────────────────────
 
 export async function validateCalendarBooking(args: {
   title: string;
@@ -328,7 +381,36 @@ export async function validateCalendarBooking(args: {
       suggestedSlots: { start: string; end: string }[];
     }
 > {
+  const title = String(args.title ?? '').trim();
+  if (!title) {
+    return {
+      valid: false,
+      errorCode: 'INVALID_INPUT',
+      error: 'INVALID_INPUT: Event title cannot be empty.',
+      suggestedSlots: [],
+    };
+  }
+
+  const dateStr = String(args.date ?? '').trim();
+  if (!isValidIsoDate(dateStr)) {
+    return {
+      valid: false,
+      errorCode: 'INVALID_INPUT',
+      error: `INVALID_INPUT: Invalid date "${args.date}". Use YYYY-MM-DD format.`,
+      suggestedSlots: [],
+    };
+  }
+
   const durationMins = Number(args.duration ?? 60);
+  if (!Number.isFinite(durationMins) || durationMins <= 0 || durationMins > 720) {
+    return {
+      valid: false,
+      errorCode: 'INVALID_INPUT',
+      error: `INVALID_INPUT: Duration must be between 1 and 720 minutes (received ${args.duration}).`,
+      suggestedSlots: [],
+    };
+  }
+
   const startMin = timeToMinutes(String(args.time ?? ''));
   if (Number.isNaN(startMin)) {
     return {
@@ -338,14 +420,23 @@ export async function validateCalendarBooking(args: {
       suggestedSlots: [],
     };
   }
+
   const endMin = startMin + durationMins;
+  if (endMin > 24 * 60) {
+    return {
+      valid: false,
+      errorCode: 'INVALID_INPUT',
+      error: `INVALID_INPUT: Event starting at ${args.time} (${durationMins}m) extends past midnight.`,
+      suggestedSlots: [],
+    };
+  }
 
   const [rules, all] = await Promise.all([
     readData<MemoryRule[]>('memory.json'),
     readData<CalendarEvent[]>('calendar.json'),
   ]);
 
-  const dayEvents = all.filter((e) => e.date === args.date);
+  const dayEvents = all.filter((e) => e.date === dateStr);
   const { workStart, workEnd, constraints } = getAllowedWorkWindow(rules);
   const suggestedSlots = computeFreeSlots(dayEvents, workStart, workEnd).filter(
     (s) => timeToMinutes(s.end) - timeToMinutes(s.start) >= durationMins
@@ -377,7 +468,7 @@ export async function validateCalendarBooking(args: {
       return {
         valid: false,
         errorCode: 'CONFLICT_ERROR',
-        error: `CONFLICT_ERROR: Slot taken by "${evt.title}" (${evt.startTime}–${evt.endTime}) on ${args.date}.`,
+        error: `CONFLICT_ERROR: Slot taken by "${evt.title}" (${evt.startTime}–${evt.endTime}) on ${dateStr}.`,
         suggestedSlots,
       };
     }
@@ -391,7 +482,12 @@ export async function validatePayment(args: {
   amount: number;
   reason?: string;
 }): Promise<
-  | { valid: true; policyNote?: string }
+  | {
+      valid: true;
+      requiresApproval: boolean;
+      threshold: number | null;
+      policyNote?: string;
+    }
   | {
       valid: false;
       errorCode: 'INSUFFICIENT_FUNDS_ERROR' | 'INVALID_INPUT';
@@ -399,6 +495,16 @@ export async function validatePayment(args: {
       availableBalance: number;
     }
 > {
+  const vendor = String(args.vendor ?? '').trim();
+  if (!vendor) {
+    return {
+      valid: false,
+      errorCode: 'INVALID_INPUT',
+      error: 'INVALID_INPUT: Vendor name cannot be empty.',
+      availableBalance: 0,
+    };
+  }
+
   const amount = Number(args.amount);
   if (!Number.isFinite(amount) || amount <= 0) {
     return {
@@ -422,29 +528,53 @@ export async function validatePayment(args: {
     return {
       valid: false,
       errorCode: 'INSUFFICIENT_FUNDS_ERROR',
-      error: `INSUFFICIENT_FUNDS_ERROR: Cannot approve ₹${amount.toLocaleString('en-IN')} payment to ${args.vendor}. Available HDFC Savings balance is only ₹${availableBalance.toLocaleString('en-IN')}.`,
+      error: `INSUFFICIENT_FUNDS_ERROR: Cannot approve ₹${amount.toLocaleString('en-IN')} payment to ${vendor}. Available HDFC Savings balance is only ₹${availableBalance.toLocaleString('en-IN')}.`,
       availableBalance,
     };
   }
 
-  const spendRule = hasSpendingThresholdRule(rules);
-  if (spendRule && amount > 500) {
+  const spendInfo = parseSpendingThresholdRule(rules);
+  if (!spendInfo) {
     return {
       valid: true,
-      policyNote: `Triggers policy "${spendRule.rule}" (₹${amount.toLocaleString('en-IN')} > ₹500).`,
+      requiresApproval: false,
+      threshold: null,
     };
   }
 
-  return { valid: true };
+  if (amount > spendInfo.threshold) {
+    return {
+      valid: true,
+      requiresApproval: true,
+      threshold: spendInfo.threshold,
+      policyNote: `Triggers policy "${spendInfo.rule.rule}" (₹${amount.toLocaleString('en-IN')} > ₹${spendInfo.threshold.toLocaleString('en-IN')}).`,
+    };
+  }
+
+  return {
+    valid: true,
+    requiresApproval: false,
+    threshold: spendInfo.threshold,
+  };
 }
 
 export async function validateTier2Tool(
   name: string,
   args: Record<string, unknown>
 ): Promise<
-  | { ok: true; policyNote?: string }
+  | { ok: true; requiresApproval?: boolean; policyNote?: string }
   | { ok: false; errorCode: string; error: string; details?: unknown }
 > {
+  if (name === 'send_email') {
+    const check = validateEmailPayload(
+      args as { to: string; subject: string; body: string }
+    );
+    if (!check.valid) {
+      return { ok: false, errorCode: 'INVALID_INPUT', error: check.error };
+    }
+    return { ok: true, requiresApproval: true };
+  }
+
   if (name === 'book_calendar_event') {
     const check = await validateCalendarBooking(
       args as { title: string; date: string; time: string; duration?: number }
@@ -457,7 +587,7 @@ export async function validateTier2Tool(
         details: { suggestedValidSlots: check.suggestedSlots },
       };
     }
-    return { ok: true };
+    return { ok: true, requiresApproval: true };
   }
 
   if (name === 'approve_payment') {
@@ -472,23 +602,35 @@ export async function validateTier2Tool(
         details: { availableBalance: check.availableBalance },
       };
     }
-    return { ok: true, policyNote: check.policyNote };
+    return {
+      ok: true,
+      requiresApproval: check.requiresApproval,
+      policyNote: check.policyNote,
+    };
   }
 
-  return { ok: true };
+  return { ok: true, requiresApproval: true };
 }
 
 async function send_email(args: {
   to: string;
   subject: string;
   body: string;
-}): Promise<{ success: boolean; email: SentEmail }> {
+}): Promise<
+  | { success: true; email: SentEmail }
+  | { success: false; error: string; errorCode: string }
+> {
+  const check = validateEmailPayload(args);
+  if (!check.valid) {
+    return { success: false, errorCode: 'INVALID_INPUT', error: check.error };
+  }
+
   const sent = await readData<SentEmail[]>('sent_emails.json');
   const newEmail: SentEmail = {
     id: `sent-${uuidv4().slice(0, 8)}`,
-    to: args.to,
-    subject: args.subject,
-    body: args.body,
+    to: args.to.trim(),
+    subject: args.subject.trim(),
+    body: args.body.trim(),
     sentAt: new Date().toISOString(),
   };
   sent.push(newEmail);
@@ -503,7 +645,12 @@ async function book_calendar_event(args: {
   duration?: number;
 }): Promise<
   | { success: true; event: CalendarEvent }
-  | { success: false; error: string; errorCode: string; suggestedSlots?: { start: string; end: string }[] }
+  | {
+      success: false;
+      error: string;
+      errorCode: string;
+      suggestedSlots?: { start: string; end: string }[];
+    }
 > {
   const validation = await validateCalendarBooking(args);
   if (!validation.valid) {
@@ -516,15 +663,15 @@ async function book_calendar_event(args: {
   }
 
   const durationMins = Number(args.duration ?? 60);
-  const startMin = timeToMinutes(args.time);
-  const endTime = minutesToTime(startMin + durationMins);
+  const normalizedStart = minutesToTime(timeToMinutes(args.time));
+  const endTime = minutesToTime(timeToMinutes(args.time) + durationMins);
 
   const all = await readData<CalendarEvent[]>('calendar.json');
   const newEvent: CalendarEvent = {
     id: `evt-${uuidv4().slice(0, 8)}`,
-    title: args.title,
-    date: args.date,
-    startTime: args.time,
+    title: args.title.trim(),
+    date: args.date.trim(),
+    startTime: normalizedStart,
     endTime,
     location: '',
     notes: 'Scheduled by Chief of Staff',
@@ -553,29 +700,33 @@ async function approve_payment(args: {
   }
 
   const finance = await readData<FinanceData>('finance.json');
+  const vendor = args.vendor.trim();
+  const reason = String(args.reason ?? '').trim() || 'Authorized payment';
   const amount = Number(args.amount);
   const payment: Payment = {
     id: `pay-${uuidv4().slice(0, 8)}`,
-    vendor: args.vendor,
+    vendor,
     amount,
-    reason: args.reason,
+    reason,
     approvedAt: new Date().toISOString(),
   };
 
   finance.recentTransactions.unshift({
     date: new Date().toISOString().split('T')[0],
-    description: `Payment to ${args.vendor} — ${args.reason}`,
+    description: `Payment to ${vendor} — ${reason}`,
     amount: -amount,
     category: 'payment',
   });
 
   // Update matching upcoming due if found
-  const vendorLower = args.vendor.toLowerCase();
+  const vendorLower = vendor.toLowerCase();
+  const vendorToken = vendorLower.split(/\s+/)[0] ?? '';
   for (const due of finance.upcomingDues) {
+    const dueLower = due.vendor.toLowerCase();
     if (
       due.status === 'unpaid' &&
-      (due.vendor.toLowerCase().includes(vendorLower) ||
-        vendorLower.includes(due.vendor.toLowerCase().split(' ')[0]))
+      (dueLower.includes(vendorLower) ||
+        (vendorToken.length >= 2 && dueLower.includes(vendorToken)))
     ) {
       due.status = 'paid';
     }
@@ -690,7 +841,7 @@ export const TOOL_DEFINITIONS: FunctionDeclaration[] = [
   {
     name: 'draft_email',
     description:
-      'Save an email draft in drafts.json for review without sending it (Tier 1 auto-execute).',
+      'Save an email draft in drafts.json for review without sending it (Auto-Execute).',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -704,7 +855,7 @@ export const TOOL_DEFINITIONS: FunctionDeclaration[] = [
   {
     name: 'send_email',
     description:
-      'Send an email on behalf of the user (Tier 2 Gated — pauses in Approval Queue until user approves).',
+      'Send an email on behalf of the user (HITL Gate — pauses in Approval Queue until user approves).',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -722,7 +873,7 @@ export const TOOL_DEFINITIONS: FunctionDeclaration[] = [
   {
     name: 'book_calendar_event',
     description:
-      'Book a calendar event (Tier 2 Gated — validates conflicts and memory rules first, then queues in Approval Queue). Returns CONFLICT_ERROR or POLICY_ERROR if invalid.',
+      'Book a calendar event (HITL Gate — validates conflicts and memory rules first, then queues in Approval Queue). Returns CONFLICT_ERROR or POLICY_ERROR if invalid.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -744,7 +895,7 @@ export const TOOL_DEFINITIONS: FunctionDeclaration[] = [
   {
     name: 'approve_payment',
     description:
-      'Request approval for a payment to a vendor (Tier 2 Gated — validates sufficient account balance first, then pauses in Approval Queue until user approves). Returns INSUFFICIENT_FUNDS_ERROR if amount exceeds savings balance.',
+      'Execute or request approval for a payment to a vendor. Validates account balance first, then checks the active spending limit rule: payments over the threshold pause in the HITL Gate Approval Queue, while payments within the limit (or when no spending limit rule is active) auto-execute immediately. Returns INSUFFICIENT_FUNDS_ERROR if amount exceeds savings balance.',
     parameters: {
       type: Type.OBJECT,
       properties: {

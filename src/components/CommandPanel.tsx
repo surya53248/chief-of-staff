@@ -19,6 +19,7 @@ interface CommandPanelProps {
   onClearHistory: () => void;
   pendingApprovalsCount?: number;
   onOpenApprovalsMobile?: () => void;
+  spendingThreshold?: number | null;
 }
 
 const QUICK_ACTIONS = [
@@ -190,6 +191,7 @@ export default function CommandPanel({
   onClearHistory,
   pendingApprovalsCount = 0,
   onOpenApprovalsMobile,
+  spendingThreshold = 500,
 }: CommandPanelProps) {
   const [input, setInput] = useState('');
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -287,20 +289,21 @@ export default function CommandPanel({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full mt-5 text-left">
               <div className="rounded-xl p-2.5 bg-white/80 dark:bg-white/[0.03] border border-slate-200 dark:border-white/10">
                 <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                  ⚡ Tier 1 Auto-Execute
+                  ⚡ Auto-Execute
                 </p>
                 <p className="text-[10px] text-slate-600 dark:text-zinc-400 mt-0.5">
-                  Reads inbox, finances, calendar, memory & saves drafts
+                  Reads inbox, finances, calendar, memory &amp; saves drafts
                   immediately.
                 </p>
               </div>
               <div className="rounded-xl p-2.5 bg-white/80 dark:bg-white/[0.03] border border-slate-200 dark:border-white/10">
                 <p className="text-[11px] font-semibold text-purple-700 dark:text-purple-300">
-                  🛡️ Tier 2 HITL Gate
+                  🛡️ HITL Gate
                 </p>
                 <p className="text-[10px] text-slate-600 dark:text-zinc-400 mt-0.5">
-                  Pauses emails, bookings & payments over ₹500 in Approval
-                  Queue.
+                  {spendingThreshold !== null
+                    ? `Pauses outgoing emails, calendar bookings, and payments above ₹${spendingThreshold.toLocaleString('en-IN')} per your active rules.`
+                    : 'Pauses outgoing emails and calendar bookings in the Approval Queue; payments follow your active Rules limit.'}
                 </p>
               </div>
             </div>
