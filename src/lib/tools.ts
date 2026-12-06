@@ -1,5 +1,6 @@
 import { Type, type FunctionDeclaration } from '@google/genai';
 import { readData, writeData } from '@/lib/sandbox';
+import { parseCalendarTimeConstraints } from '@/lib/policies';
 import { v4 as uuidv4 } from 'uuid';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -159,18 +160,28 @@ function computeFreeSlots(
   return slots;
 }
 
-function hasBefore10AmRule(rules: MemoryRule[]): MemoryRule | undefined {
-  return rules.find((rule) => {
-    if (!rule.active) return false;
-    const lower = rule.rule.toLowerCase();
-    return (
-      lower.includes('before 10') &&
-      (lower.includes('meeting') ||
-        lower.includes('appointment') ||
-        lower.includes('book') ||
-        lower.includes('schedule'))
-    );
-  });
+function getAllowedWorkWindow(rules: MemoryRule[]): {
+  workStart: string;
+  workEnd: string;
+  constraints: ReturnType<typeof parseCalendarTimeConstraints>;
+} {
+  const constraints = parseCalendarTimeConstraints(rules);
+  let startMin = timeToMinutes('09:00');
+  let endMin = timeToMinutes('19:00');
+
+  for (const c of constraints) {
+    if (c.direction === 'before') {
+      startMin = Math.max(startMin, c.limitMinutes);
+    } else if (c.direction === 'after') {
+      endMin = Math.min(endMin, c.limitMinutes);
+    }
+  }
+
+  return {
+    workStart: minutesToTime(startMin),
+    workEnd: minutesToTime(Math.max(startMin, endMin)),
+    constraints,
+  };
 }
 
 function hasSpendingThresholdRule(rules: MemoryRule[]): MemoryRule | undefined {
@@ -242,19 +253,22 @@ async function check_calendar(args: {
   const dayEvents = all.filter((e) => e.date === args.date);
   const freeSlots = computeFreeSlots(dayEvents);
 
-  const morningRule = hasBefore10AmRule(rules);
-  const policyCompliantFreeSlots = morningRule
-    ? computeFreeSlots(dayEvents, '10:00', '19:00')
-    : freeSlots;
+  const { workStart, workEnd, constraints } = getAllowedWorkWindow(rules);
+  const policyCompliantFreeSlots =
+    constraints.length > 0
+      ? computeFreeSlots(dayEvents, workStart, workEnd)
+      : freeSlots;
 
   return {
     date: args.date,
     events: dayEvents,
     freeSlots,
     policyCompliantFreeSlots,
-    ...(morningRule
+    ...(constraints.length > 0
       ? {
-          policyNote: `Active policy "${morningRule.rule}" — slots before 10:00 AM are restricted.`,
+          policyNote: `Active calendar policies: ${constraints
+            .map((c) => `"${c.rule.rule}"`)
+            .join('; ')}.`,
         }
       : {}),
   };
@@ -332,20 +346,28 @@ export async function validateCalendarBooking(args: {
   ]);
 
   const dayEvents = all.filter((e) => e.date === args.date);
-  const morningRule = hasBefore10AmRule(rules);
-  const suggestedSlots = computeFreeSlots(
-    dayEvents,
-    morningRule ? '10:00' : '09:00',
-    '19:00'
-  ).filter((s) => timeToMinutes(s.end) - timeToMinutes(s.start) >= durationMins);
+  const { workStart, workEnd, constraints } = getAllowedWorkWindow(rules);
+  const suggestedSlots = computeFreeSlots(dayEvents, workStart, workEnd).filter(
+    (s) => timeToMinutes(s.end) - timeToMinutes(s.start) >= durationMins
+  );
 
-  if (morningRule && startMin < timeToMinutes('10:00')) {
-    return {
-      valid: false,
-      errorCode: 'POLICY_ERROR',
-      error: `POLICY_ERROR: Violates memory rule "${morningRule.rule}". Requested time ${args.time} is before 10:00 AM.`,
-      suggestedSlots,
-    };
+  for (const c of constraints) {
+    if (c.direction === 'before' && startMin < c.limitMinutes) {
+      return {
+        valid: false,
+        errorCode: 'POLICY_ERROR',
+        error: `POLICY_ERROR: Violates memory rule "${c.rule.rule}". Requested time ${args.time} is before ${c.timeLabel}.`,
+        suggestedSlots,
+      };
+    }
+    if (c.direction === 'after' && endMin > c.limitMinutes) {
+      return {
+        valid: false,
+        errorCode: 'POLICY_ERROR',
+        error: `POLICY_ERROR: Violates memory rule "${c.rule.rule}". Requested slot ${args.time}–${minutesToTime(endMin)} extends past ${c.timeLabel}.`,
+        suggestedSlots,
+      };
+    }
   }
 
   for (const evt of dayEvents) {
@@ -359,6 +381,58 @@ export async function validateCalendarBooking(args: {
         suggestedSlots,
       };
     }
+  }
+
+  return { valid: true };
+}
+
+export async function validatePayment(args: {
+  vendor: string;
+  amount: number;
+  reason?: string;
+}): Promise<
+  | { valid: true; policyNote?: string }
+  | {
+      valid: false;
+      errorCode: 'INSUFFICIENT_FUNDS_ERROR' | 'INVALID_INPUT';
+      error: string;
+      availableBalance: number;
+    }
+> {
+  const amount = Number(args.amount);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return {
+      valid: false,
+      errorCode: 'INVALID_INPUT',
+      error: `INVALID_INPUT: Payment amount must be a positive number (received ${args.amount}).`,
+      availableBalance: 0,
+    };
+  }
+
+  const [finance, rules] = await Promise.all([
+    readData<FinanceData>('finance.json'),
+    readData<MemoryRule[]>('memory.json'),
+  ]);
+
+  const savings = finance.accounts?.savings as { balance?: number } | undefined;
+  const availableBalance =
+    savings && typeof savings.balance === 'number' ? savings.balance : 0;
+
+  if (amount > availableBalance) {
+    return {
+      valid: false,
+      errorCode: 'INSUFFICIENT_FUNDS_ERROR',
+      error: `INSUFFICIENT_FUNDS_ERROR: Cannot approve ₹${amount.toLocaleString('en-IN')} payment to ${args.vendor}. Available HDFC Savings balance is only ₹${availableBalance.toLocaleString('en-IN')}.`,
+      availableBalance,
+    };
+  }
+
+  const spendRule = hasSpendingThresholdRule(rules);
+  if (spendRule && amount > 500) {
+    return {
+      valid: true,
+      policyNote: `Triggers policy "${spendRule.rule}" (₹${amount.toLocaleString('en-IN')} > ₹500).`,
+    };
   }
 
   return { valid: true };
@@ -387,15 +461,18 @@ export async function validateTier2Tool(
   }
 
   if (name === 'approve_payment') {
-    const amount = Number(args.amount ?? 0);
-    const rules = await readData<MemoryRule[]>('memory.json');
-    const spendRule = hasSpendingThresholdRule(rules);
-    if (spendRule && amount > 500) {
+    const check = await validatePayment(
+      args as { vendor: string; amount: number; reason?: string }
+    );
+    if (!check.valid) {
       return {
-        ok: true,
-        policyNote: `Triggers policy "${spendRule.rule}" (₹${amount.toLocaleString('en-IN')} > ₹500).`,
+        ok: false,
+        errorCode: check.errorCode,
+        error: check.error,
+        details: { availableBalance: check.availableBalance },
       };
     }
+    return { ok: true, policyNote: check.policyNote };
   }
 
   return { ok: true };
@@ -461,12 +538,26 @@ async function approve_payment(args: {
   vendor: string;
   amount: number;
   reason: string;
-}): Promise<{ success: boolean; payment: Payment }> {
+}): Promise<
+  | { success: true; payment: Payment }
+  | { success: false; error: string; errorCode: string; availableBalance: number }
+> {
+  const validation = await validatePayment(args);
+  if (!validation.valid) {
+    return {
+      success: false,
+      error: validation.error,
+      errorCode: validation.errorCode,
+      availableBalance: validation.availableBalance,
+    };
+  }
+
   const finance = await readData<FinanceData>('finance.json');
+  const amount = Number(args.amount);
   const payment: Payment = {
     id: `pay-${uuidv4().slice(0, 8)}`,
     vendor: args.vendor,
-    amount: args.amount,
+    amount,
     reason: args.reason,
     approvedAt: new Date().toISOString(),
   };
@@ -474,7 +565,7 @@ async function approve_payment(args: {
   finance.recentTransactions.unshift({
     date: new Date().toISOString().split('T')[0],
     description: `Payment to ${args.vendor} — ${args.reason}`,
-    amount: -args.amount,
+    amount: -amount,
     category: 'payment',
   });
 
@@ -493,7 +584,7 @@ async function approve_payment(args: {
   // Update savings balance if numeric
   const savings = finance.accounts?.savings as { balance?: number } | undefined;
   if (savings && typeof savings.balance === 'number') {
-    savings.balance = Math.max(0, savings.balance - args.amount);
+    savings.balance = savings.balance - amount;
   }
 
   await writeData('finance.json', finance);
@@ -653,7 +744,7 @@ export const TOOL_DEFINITIONS: FunctionDeclaration[] = [
   {
     name: 'approve_payment',
     description:
-      'Request approval for a payment to a vendor (Tier 2 Gated — pauses in Approval Queue until user approves).',
+      'Request approval for a payment to a vendor (Tier 2 Gated — validates sufficient account balance first, then pauses in Approval Queue until user approves). Returns INSUFFICIENT_FUNDS_ERROR if amount exceeds savings balance.',
     parameters: {
       type: Type.OBJECT,
       properties: {

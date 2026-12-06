@@ -114,8 +114,8 @@ function getStepMeta(step: TraceStep): {
       ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-500/30'
       : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
     borderClass: hasAnomaly
-      ? 'border-amber-500/35'
-      : 'border-slate-200 dark:border-[#1a1a2e]',
+      ? 'border-amber-500/40'
+      : 'border-slate-200 dark:border-slate-700/50',
   };
 }
 
@@ -130,7 +130,7 @@ function TraceStepCard({ step }: { step: TraceStep }) {
 
   return (
     <div
-      className={`rounded-xl p-2.5 bg-white/90 dark:bg-[#0e0e18]/90 border ${meta.borderClass} animate-slideUp`}
+      className={`rounded-xl p-2.5 bg-slate-50/95 dark:bg-[#11182c]/95 border ${meta.borderClass} animate-slideUp`}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -192,10 +192,17 @@ export default function CommandPanel({
   onOpenApprovalsMobile,
 }: CommandPanelProps) {
   const [input, setInput] = useState('');
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (turns.length === 0) return;
+    const container = scrollContainerRef.current;
+    if (container) {
+      container.scrollTo({
+        top: container.scrollHeight,
+        behavior: 'smooth',
+      });
+    }
   }, [turns]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -207,20 +214,20 @@ export default function CommandPanel({
   };
 
   return (
-    <main className="glass-panel rounded-2xl flex flex-col h-full overflow-hidden">
+    <main className="terminal-panel rounded-2xl flex flex-col h-full overflow-hidden">
       {/* Header */}
-      <div className="px-4 sm:px-5 py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2">
+      <div className="px-4 sm:px-5 py-3 border-b border-slate-200/90 dark:border-slate-800/80 bg-slate-50/85 dark:bg-[#0d1324]/90 flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-white">
-              Command & Live Trace
+              Executive Command Center
             </h1>
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-500/10 dark:bg-blue-500/15 border border-blue-500/30 text-blue-700 dark:text-blue-300">
-              Gemini Flash (Auto-Fallback)
+            <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-blue-500/10 dark:bg-blue-500/15 border border-blue-500/30 text-blue-700 dark:text-blue-300">
+              Gemini AI • Safety-Gated
             </span>
           </div>
           <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-            Autonomous ReAct Agent • Tiered HITL Safety Interceptor
+            Autonomous execution trace with real-time policy &amp; approval controls
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -246,13 +253,13 @@ export default function CommandPanel({
       </div>
 
       {/* Quick Action Bar (horizontally scrollable on narrow phones, wrapping on desktop) */}
-      <div className="px-3 sm:px-4 py-2.5 border-b border-slate-200/80 dark:border-white/10 bg-slate-100/70 dark:bg-black/20 flex items-center gap-2 overflow-x-auto sm:flex-wrap">
+      <div className="px-3 sm:px-4 py-2.5 border-b border-slate-200/90 dark:border-slate-800/80 bg-slate-100/80 dark:bg-[#0a101f]/90 flex items-center gap-2 overflow-x-auto sm:flex-wrap">
         {QUICK_ACTIONS.map((qa) => (
           <button
             key={qa.label}
             onClick={() => onSendMessage(qa.prompt)}
             disabled={isRunning}
-            className="text-xs px-3 py-1.5 rounded-xl bg-white hover:bg-blue-50 dark:bg-[#131325] dark:hover:bg-blue-500/20 border border-slate-200 dark:border-[#232342] hover:border-blue-500/40 text-slate-800 dark:text-zinc-200 hover:text-blue-700 dark:hover:text-white transition-all cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
+            className="text-xs px-3 py-1.5 rounded-xl bg-white hover:bg-blue-50 dark:bg-[#141d33] dark:hover:bg-blue-500/20 border border-slate-200/90 dark:border-slate-700/60 hover:border-blue-500/50 text-slate-800 dark:text-slate-200 hover:text-blue-700 dark:hover:text-white transition-all cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 shadow-2xs"
           >
             {qa.label}
           </button>
@@ -260,7 +267,10 @@ export default function CommandPanel({
       </div>
 
       {/* Live Trace & Chat Area */}
-      <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-5">
+      <div
+        ref={scrollContainerRef}
+        className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-5"
+      >
         {turns.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto py-8 sm:py-12 px-2">
             <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-2xl mb-4 animate-pulse-glow">
@@ -332,14 +342,14 @@ export default function CommandPanel({
               )}
 
               {turn.response && (
-                <div className="rounded-2xl p-3.5 sm:p-4 bg-white dark:bg-[#121222] border border-blue-500/30 shadow-md animate-slideUp">
+                <div className="rounded-2xl p-3.5 sm:p-4 bg-slate-50/95 dark:bg-[#131c33] border border-blue-500/35 shadow-md animate-slideUp">
                   <div className="flex items-center gap-2 mb-2">
                     <span className="text-sm">✨</span>
                     <span className="text-xs font-semibold text-blue-700 dark:text-blue-300">
                       Chief of Staff Briefing
                     </span>
                   </div>
-                  <div className="text-xs text-slate-800 dark:text-zinc-100 leading-relaxed whitespace-pre-wrap">
+                  <div className="text-xs text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-wrap">
                     {turn.response}
                   </div>
                 </div>
@@ -347,13 +357,12 @@ export default function CommandPanel({
             </div>
           ))
         )}
-        <div ref={bottomRef} />
       </div>
 
       {/* Chat Input */}
       <form
         onSubmit={handleSubmit}
-        className="p-2.5 sm:p-3 border-t border-slate-200/80 dark:border-white/10 bg-slate-100/70 dark:bg-black/30 flex gap-2"
+        className="p-2.5 sm:p-3 border-t border-slate-200/90 dark:border-slate-800/80 bg-slate-50/95 dark:bg-[#0c1222]/95 flex gap-2"
       >
         <input
           type="text"
@@ -361,12 +370,12 @@ export default function CommandPanel({
           onChange={(e) => setInput(e.target.value)}
           disabled={isRunning}
           placeholder="Ask your Chief of Staff..."
-          className="flex-1 min-w-0 bg-white dark:bg-[#10101b] border border-slate-300 dark:border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:border-blue-500/60 disabled:opacity-50"
+          className="flex-1 min-w-0 bg-white dark:bg-[#11192d] border border-slate-300 dark:border-slate-700/60 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-blue-500/70 disabled:opacity-50"
         />
         <button
           type="submit"
           disabled={isRunning || !input.trim()}
-          className="px-4 sm:px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-xs font-semibold text-white transition-all shadow-md shadow-blue-600/20 cursor-pointer shrink-0"
+          className="px-4 sm:px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 disabled:opacity-40 text-xs font-semibold text-white transition-all shadow-md shadow-blue-600/20 cursor-pointer shrink-0"
         >
           {isRunning ? 'Thinking...' : 'Send'}
         </button>

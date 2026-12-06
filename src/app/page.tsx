@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import LandingHero from '@/components/LandingHero';
 import SandboxPanel from '@/components/SandboxPanel';
 import CommandPanel, { type ChatTurn } from '@/components/CommandPanel';
 import ApprovalQueuePanel from '@/components/ApprovalQueuePanel';
@@ -14,6 +15,10 @@ export default function DashboardPage() {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [isRunning, setIsRunning] = useState(false);
   const [mobileView, setMobileView] = useState<MobileView>('command');
+  const [workspaceRevealed, setWorkspaceRevealed] = useState(false);
+  const [viewingWorkspace, setViewingWorkspace] = useState(false);
+
+  const workspaceRef = useRef<HTMLElement>(null);
 
   const toggleTheme = () => {
     const currentlyDark = document.documentElement.classList.contains('dark');
@@ -24,6 +29,15 @@ export default function DashboardPage() {
     } catch {
       // ignore storage failure
     }
+  };
+
+  const scrollToHero = () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const scrollToWorkspace = () => {
+    setWorkspaceRevealed(true);
+    workspaceRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const fetchSandbox = useCallback(async () => {
@@ -54,6 +68,54 @@ export default function DashboardPage() {
     fetchSandbox();
   }, [fetchSandbox]);
 
+  // Always start fresh at top of Page 1 on reload
+  useEffect(() => {
+    if ('scrollRestoration' in history) {
+      history.scrollRestoration = 'manual';
+    }
+    window.scrollTo(0, 0);
+  }, []);
+
+  // Trigger-once scroll reveal for Page 2 (#workspace)
+  useEffect(() => {
+    const target = workspaceRef.current;
+    if (!target || workspaceRevealed) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            setWorkspaceRevealed(true);
+            observer.disconnect();
+            break;
+          }
+        }
+      },
+      { threshold: 0.12 }
+    );
+
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [workspaceRevealed]);
+
+  // Continuous lightweight observer to highlight navbar context when viewing Page 2
+  useEffect(() => {
+    const target = workspaceRef.current;
+    if (!target) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          setViewingWorkspace(entry.isIntersecting);
+        }
+      },
+      { threshold: 0.2 }
+    );
+
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, []);
+
   useEffect(() => {
     if (!isRunning) return;
     const timer = setInterval(() => {
@@ -73,6 +135,7 @@ export default function DashboardPage() {
       ]);
     setIsRunning(true);
     setMobileView('command');
+    setWorkspaceRevealed(true);
     setTurns((prev) => [
       ...prev,
       {
@@ -213,128 +276,198 @@ export default function DashboardPage() {
   const pendingCount =
     sandbox?.approvals.filter((a) => a.status === 'PENDING').length ?? 0;
 
+  const latestTraceSteps =
+    turns.length > 0 ? turns[turns.length - 1].trace : [];
+
+  const columnRevealBase =
+    'transition-all duration-1000 ease-out motion-reduce:transition-none motion-reduce:opacity-100 motion-reduce:translate-y-0';
+  const columnRevealState = workspaceRevealed
+    ? 'opacity-100 translate-y-0'
+    : 'opacity-0 translate-y-6 pointer-events-none';
+
   return (
-    <div className="h-[100dvh] w-full p-2 sm:p-3 md:p-4 flex flex-col gap-2.5 overflow-hidden">
-      {/* Top Bar: Mobile Switcher + Theme Toggle (works on both Phone and Laptop) */}
-      <header className="glass-panel rounded-2xl px-3.5 py-2 flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-sm shadow-sm shrink-0">
+    <div className="min-h-screen w-full flex flex-col">
+      {/* Sticky Global Navbar */}
+      <header className="sticky top-0 z-50 w-full h-14 px-3 sm:px-6 backdrop-blur-xl bg-white/82 dark:bg-[#070b16]/82 border-b border-slate-200/90 dark:border-slate-800/80 flex items-center justify-between gap-3">
+        {/* Left Branding — smoothly scrolls back to Page 1 */}
+        <button
+          type="button"
+          onClick={scrollToHero}
+          title="Back to overview"
+          className="flex items-center gap-2.5 min-w-0 cursor-pointer text-left group"
+        >
+          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-sm shadow-sm shrink-0 group-hover:scale-105 transition-transform">
             ✨
           </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-bold tracking-tight text-slate-900 dark:text-white truncate">
-                Chief of Staff
-              </span>
-              <span className="hidden sm:inline-block text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-500/10 dark:bg-blue-500/15 border border-blue-500/25 text-blue-700 dark:text-blue-300">
-                Personal Staff Prototype
-              </span>
-            </div>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-white truncate">
+              Chief of Staff
+            </span>
+            <span className="hidden md:inline-block text-[10px] font-medium px-2 py-0.5 rounded-full bg-blue-500/10 dark:bg-blue-500/15 border border-blue-500/25 text-blue-700 dark:text-blue-300">
+              Autonomous Personal Staff
+            </span>
           </div>
-        </div>
+        </button>
 
-        {/* Mobile/Tablet View Tabs (hidden on lg+ desktop where all 3 panels show side-by-side) */}
-        <nav
-          aria-label="Mobile Panel Switcher"
-          className="flex lg:hidden items-center gap-1 bg-slate-200/70 dark:bg-black/30 p-1 rounded-xl border border-slate-300/60 dark:border-white/10"
-        >
+        {/* Center / Right Quick-Jump + Theme Toggle */}
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
           <button
             type="button"
-            onClick={() => setMobileView('command')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-              mobileView === 'command'
-                ? 'bg-white dark:bg-blue-500/25 text-blue-700 dark:text-blue-200 shadow-sm'
-                : 'text-slate-600 dark:text-zinc-400'
+            onClick={scrollToWorkspace}
+            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
+              viewingWorkspace
+                ? 'bg-blue-600/20 dark:bg-blue-500/25 border-blue-500/60 text-blue-800 dark:text-blue-200 shadow-sm ring-1 ring-blue-500/30'
+                : 'bg-blue-600/10 hover:bg-blue-600/20 dark:bg-blue-500/15 dark:hover:bg-blue-500/25 border-blue-500/30 text-blue-700 dark:text-blue-300'
             }`}
           >
-            🤖 Agent
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobileView('sandbox')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-              mobileView === 'sandbox'
-                ? 'bg-white dark:bg-blue-500/25 text-blue-700 dark:text-blue-200 shadow-sm'
-                : 'text-slate-600 dark:text-zinc-400'
-            }`}
-          >
-            📂 Data
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobileView('approvals')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all flex items-center gap-1 cursor-pointer ${
-              mobileView === 'approvals'
-                ? 'bg-white dark:bg-blue-500/25 text-blue-700 dark:text-blue-200 shadow-sm'
-                : 'text-slate-600 dark:text-zinc-400'
-            }`}
-          >
-            <span>🛡️</span>
-            <span className="hidden xs:inline">Queue</span>
+            <span
+              className={`w-1.5 h-1.5 rounded-full transition-all ${
+                viewingWorkspace
+                  ? 'bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.9)] animate-pulse'
+                  : 'bg-emerald-500/70'
+              }`}
+            />
+            <span>Live Workspace</span>
             {pendingCount > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-500 text-white">
+              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-500 text-white dark:bg-orange-500 dark:text-zinc-950">
                 {pendingCount}
               </span>
             )}
           </button>
-        </nav>
 
-        {/* Dark / Light Mode Toggle */}
-        <button
-          type="button"
-          onClick={toggleTheme}
-          aria-label="Toggle dark or light mode"
-          className="px-3 py-1.5 rounded-xl bg-slate-200/80 hover:bg-slate-300/80 dark:bg-white/5 dark:hover:bg-white/10 border border-slate-300/70 dark:border-white/10 text-xs font-medium text-slate-800 dark:text-zinc-200 transition-all flex items-center gap-1.5 cursor-pointer shrink-0"
-        >
-          <span className="hidden dark:inline">☀️</span>
-          <span className="inline dark:hidden">🌙</span>
-          <span className="hidden sm:dark:inline">Light Mode</span>
-          <span className="hidden sm:inline dark:hidden">Dark Mode</span>
-        </button>
+          {/* Dark / Light Mode Toggle */}
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label="Toggle dark or light mode"
+            className="px-3 py-1.5 rounded-xl bg-slate-200/80 hover:bg-slate-300/80 dark:bg-white/5 dark:hover:bg-white/10 border border-slate-300/70 dark:border-white/10 text-xs font-medium text-slate-800 dark:text-zinc-200 transition-all flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <span className="hidden dark:inline">☀️</span>
+            <span className="inline dark:hidden">🌙</span>
+            <span className="hidden sm:dark:inline">Light Mode</span>
+            <span className="hidden sm:inline dark:hidden">Dark Mode</span>
+          </button>
+        </div>
       </header>
 
-      {/* Main 3-Panel Grid (Desktop side-by-side; Mobile switches via tabs cleanly) */}
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[330px_1fr_360px] gap-3.5 min-h-0">
+      {/* Page 1: Landing Hero */}
+      <LandingHero onEnterWorkspace={scrollToWorkspace} />
+
+      {/* Page 2: Interactive 3-Column Live Workspace (Scroll-Triggered Reveal Once) */}
+      <section
+        id="workspace"
+        ref={workspaceRef}
+        className="scroll-mt-14 min-h-[calc(100vh-4rem)] w-full px-2 sm:px-3 md:px-4 pt-4 pb-4 flex flex-col gap-3 border-t border-slate-300/70 dark:border-slate-800/80"
+      >
+        {/* Clean Section Transition Strip + Mobile Panel Switcher */}
         <div
-          className={`min-h-0 h-full ${
-            mobileView === 'sandbox' ? 'block' : 'hidden lg:block'
-          }`}
+          className={`flex flex-wrap items-center justify-between gap-2 px-1 shrink-0 ${columnRevealBase} delay-[150ms] ${columnRevealState}`}
         >
-          <SandboxPanel
-            data={sandbox}
-            loading={loadingSandbox}
-            onReset={handleResetSandbox}
-            onAddMemory={handleAddMemory}
-            onDeleteMemory={handleDeleteMemory}
-          />
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-semibold uppercase tracking-widest px-2.5 py-1 rounded-full bg-gradient-to-r from-blue-600/15 via-indigo-500/15 to-cyan-500/15 dark:from-blue-500/20 dark:via-indigo-500/20 dark:to-cyan-500/15 border border-blue-500/35 dark:border-blue-400/35 text-blue-700 dark:text-blue-200 shadow-sm shadow-blue-500/10">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.85)]" />
+              <span>Live Workspace</span>
+            </span>
+            <p className="text-xs text-slate-700 dark:text-zinc-300 hidden sm:block">
+              Inspect sandbox state, trigger autonomous tasks, and approve Tier 2 actions
+            </p>
+          </div>
+
+          {/* Mobile/Tablet View Tabs (hidden on lg+ desktop where all 3 panels show side-by-side) */}
+          <nav
+            aria-label="Mobile Panel Switcher"
+            className="flex lg:hidden items-center gap-1 bg-slate-200/70 dark:bg-black/30 p-1 rounded-xl border border-slate-300/60 dark:border-white/10 ml-auto"
+          >
+            <button
+              type="button"
+              onClick={() => setMobileView('command')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                mobileView === 'command'
+                  ? 'bg-white dark:bg-blue-500/25 text-blue-700 dark:text-blue-200 shadow-sm'
+                  : 'text-slate-600 dark:text-zinc-400'
+              }`}
+            >
+              🤖 Agent
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileView('sandbox')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                mobileView === 'sandbox'
+                  ? 'bg-white dark:bg-blue-500/25 text-blue-700 dark:text-blue-200 shadow-sm'
+                  : 'text-slate-600 dark:text-zinc-400'
+              }`}
+            >
+              📂 Data
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileView('approvals')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all flex items-center gap-1 cursor-pointer ${
+                mobileView === 'approvals'
+                  ? 'bg-white dark:bg-blue-500/25 text-blue-700 dark:text-blue-200 shadow-sm'
+                  : 'text-slate-600 dark:text-zinc-400'
+              }`}
+            >
+              <span>🛡️</span>
+              <span className="hidden xs:inline">Queue</span>
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                  pendingCount > 0
+                    ? 'bg-amber-500 text-white dark:bg-orange-500 dark:text-zinc-950'
+                    : 'bg-slate-300/80 dark:bg-zinc-700 text-slate-700 dark:text-zinc-300'
+                }`}
+              >
+                {pendingCount}
+              </span>
+            </button>
+          </nav>
         </div>
 
-        <div
-          className={`min-h-0 h-full ${
-            mobileView === 'command' ? 'block' : 'hidden lg:block'
-          }`}
-        >
-          <CommandPanel
-            turns={turns}
-            isRunning={isRunning}
-            onSendMessage={handleSendMessage}
-            onClearHistory={() => setTurns([])}
-            pendingApprovalsCount={pendingCount}
-            onOpenApprovalsMobile={() => setMobileView('approvals')}
-          />
-        </div>
+        {/* Bounded 3-Column Grid with Left-to-Right Boot Stagger (250ms -> 450ms -> 650ms) */}
+        <div className="h-[calc(100dvh-8.5rem)] min-h-[540px] lg:h-[calc(100dvh-7.5rem)] lg:min-h-[600px] grid grid-cols-1 lg:grid-cols-[330px_1fr_360px] gap-3.5">
+          <div
+            className={`min-h-0 h-full ${columnRevealBase} delay-[250ms] ${columnRevealState} ${
+              mobileView === 'sandbox' ? 'block' : 'hidden lg:block'
+            }`}
+          >
+            <SandboxPanel
+              data={sandbox}
+              loading={loadingSandbox}
+              traceSteps={latestTraceSteps}
+              onReset={handleResetSandbox}
+              onAddMemory={handleAddMemory}
+              onDeleteMemory={handleDeleteMemory}
+            />
+          </div>
 
-        <div
-          className={`min-h-0 h-full ${
-            mobileView === 'approvals' ? 'block' : 'hidden lg:block'
-          }`}
-        >
-          <ApprovalQueuePanel
-            approvals={sandbox?.approvals ?? []}
-            onAction={handleApprovalAction}
-          />
+          <div
+            className={`min-h-0 h-full ${columnRevealBase} delay-[450ms] ${columnRevealState} ${
+              mobileView === 'command' ? 'block' : 'hidden lg:block'
+            }`}
+          >
+            <CommandPanel
+              turns={turns}
+              isRunning={isRunning}
+              onSendMessage={handleSendMessage}
+              onClearHistory={() => setTurns([])}
+              pendingApprovalsCount={pendingCount}
+              onOpenApprovalsMobile={() => setMobileView('approvals')}
+            />
+          </div>
+
+          <div
+            className={`min-h-0 h-full ${columnRevealBase} delay-[650ms] ${columnRevealState} ${
+              mobileView === 'approvals' ? 'block' : 'hidden lg:block'
+            }`}
+          >
+            <ApprovalQueuePanel
+              approvals={sandbox?.approvals ?? []}
+              onAction={handleApprovalAction}
+            />
+          </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

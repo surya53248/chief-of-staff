@@ -1,11 +1,13 @@
 'use client';
 
-import React, { useState } from 'react';
-import type { SandboxSnapshot } from '@/types/sandbox';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import type { SandboxSnapshot, TraceStep } from '@/types/sandbox';
+import { getActiveCalendarRules } from '@/lib/policies';
 
 interface SandboxPanelProps {
   data: SandboxSnapshot | null;
   loading: boolean;
+  traceSteps: TraceStep[];
   onReset: () => Promise<void>;
   onAddMemory: (rule: string) => Promise<void>;
   onDeleteMemory: (id: string) => Promise<void>;
@@ -29,9 +31,52 @@ const LABEL_STYLES: Record<string, string> = {
     'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
 };
 
+const INITIAL_EVENT_IDS = new Set([
+  'evt-001',
+  'evt-002',
+  'evt-003',
+  'evt-004',
+  'evt-005',
+]);
+
+const INITIAL_RULE_IDS = new Set([
+  'mem-001',
+  'mem-002',
+  'mem-003',
+  'mem-004',
+]);
+
+function Pill({
+  text,
+  tone,
+}: {
+  text: string;
+  tone: 'blue' | 'amber' | 'emerald' | 'purple' | 'slate';
+}) {
+  const toneClass: Record<typeof tone, string> = {
+    blue: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/35',
+    amber:
+      'bg-amber-500/20 text-amber-900 dark:text-amber-200 border-amber-500/45',
+    emerald:
+      'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/35',
+    purple:
+      'bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/35',
+    slate:
+      'bg-slate-200/80 dark:bg-white/10 text-slate-700 dark:text-zinc-300 border-slate-300 dark:border-white/15',
+  };
+  return (
+    <span
+      className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${toneClass[tone]} animate-fadeIn`}
+    >
+      {text}
+    </span>
+  );
+}
+
 export default function SandboxPanel({
   data,
   loading,
+  traceSteps,
   onReset,
   onAddMemory,
   onDeleteMemory,
@@ -41,6 +86,190 @@ export default function SandboxPanel({
   const [newRule, setNewRule] = useState('');
   const [savingRule, setSavingRule] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [flashingTabs, setFlashingTabs] = useState<Set<TabKey>>(new Set());
+  const prevTraceLenRef = useRef(0);
+  const flashExpiryRef = useRef<Partial<Record<TabKey, number>>>({});
+  const expiryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingCount = useMemo(
+    () => (data?.approvals ?? []).filter((a) => a.status === 'PENDING').length,
+    [data]
+  );
+  const prevPendingRef = useRef(pendingCount);
+
+  // Derive live visual feedback from current trace + sandbox state
+  const feedback = useMemo(() => {
+    const inboxRead = traceSteps.some(
+      (s) => s.type === 'tool_result' && s.tool === 'read_inbox'
+    );
+    const financesAudited = traceSteps.some(
+      (s) => s.type === 'tool_result' && s.tool === 'check_finances'
+    );
+    const checkedDates = new Set<string>();
+    for (const s of traceSteps) {
+      if (s.tool === 'check_calendar' && typeof s.args?.date === 'string') {
+        checkedDates.add(s.args.date);
+      }
+    }
+    const memoryChecked = traceSteps.some(
+      (s) => s.type === 'tool_result' && s.tool === 'read_memory'
+    );
+    const memoryUpdated = traceSteps.some(
+      (s) => s.type === 'tool_result' && s.tool === 'update_memory'
+    );
+
+    const hasCalendarRecovery = traceSteps.some(
+      (s) => s.type === 'error_recovery' && s.tool === 'book_calendar_event'
+    );
+    const hasPolicyError = traceSteps.some(
+      (s) =>
+        s.type === 'error_recovery' &&
+        JSON.stringify(s.result ?? '').includes('POLICY_ERROR')
+    );
+    const hasConflictError = traceSteps.some(
+      (s) =>
+        s.type === 'error_recovery' &&
+        JSON.stringify(s.result ?? '').includes('CONFLICT_ERROR')
+    );
+
+    // Check bill anomaly from trace
+    const anomalousCategories = new Set<string>();
+    for (const s of traceSteps) {
+      if (s.type === 'tool_result' && s.tool === 'check_finances') {
+        const res = s.result as {
+          billAnalysis?: Array<{ category: string; isAnomaly: boolean }>;
+        };
+        for (const item of res?.billAnalysis ?? []) {
+          if (item.isAnomaly) anomalousCategories.add(item.category.toLowerCase());
+        }
+      }
+    }
+
+    const pendingCalendarBookings = (data?.approvals ?? []).filter(
+      (a) => a.tool === 'book_calendar_event' && a.status === 'PENDING'
+    );
+    const hasRescheduledDentist =
+      pendingCalendarBookings.some((a) =>
+        String(a.args.title ?? '').toLowerCase().includes('dentist')
+      ) ||
+      (data?.calendar ?? []).some(
+        (e) =>
+          !INITIAL_EVENT_IDS.has(e.id) &&
+          e.title.toLowerCase().includes('dentist')
+      ) ||
+      hasCalendarRecovery;
+
+    return {
+      inboxRead,
+      financesAudited,
+      checkedDates,
+      memoryChecked,
+      memoryUpdated,
+      hasCalendarRecovery,
+      hasPolicyError,
+      hasConflictError,
+      anomalousCategories,
+      pendingCalendarBookings,
+      hasRescheduledDentist,
+    };
+  }, [traceSteps, data]);
+
+  // Flash newly touched tabs for 3s using per-tab expiry timestamps (never orphaned by new steps)
+  useEffect(() => {
+    const scheduleSync = () => {
+      if (expiryTimerRef.current) {
+        clearTimeout(expiryTimerRef.current);
+        expiryTimerRef.current = null;
+      }
+      const now = Date.now();
+      const active = new Set<TabKey>();
+      let nextWake = Infinity;
+
+      for (const [tab, expiresAt] of Object.entries(flashExpiryRef.current) as [
+        TabKey,
+        number | undefined,
+      ][]) {
+        if (expiresAt && expiresAt > now) {
+          active.add(tab);
+          nextWake = Math.min(nextWake, expiresAt - now);
+        } else {
+          delete flashExpiryRef.current[tab];
+        }
+      }
+
+      setFlashingTabs(active);
+
+      if (active.size > 0 && Number.isFinite(nextWake)) {
+        expiryTimerRef.current = setTimeout(scheduleSync, nextWake + 20);
+      }
+    };
+
+    if (traceSteps.length < prevTraceLenRef.current) {
+      // Trace cleared or reset
+      prevTraceLenRef.current = traceSteps.length;
+      flashExpiryRef.current = {};
+      const t = setTimeout(scheduleSync, 0);
+      return () => clearTimeout(t);
+    }
+
+    if (traceSteps.length > prevTraceLenRef.current) {
+      const added = traceSteps.slice(prevTraceLenRef.current);
+      prevTraceLenRef.current = traceSteps.length;
+
+      const expiresAt = Date.now() + 3000;
+      let anyTouched = false;
+      for (const step of added) {
+        if (
+          step.tool === 'read_inbox' ||
+          step.tool === 'draft_email' ||
+          step.tool === 'send_email'
+        ) {
+          flashExpiryRef.current.inbox = expiresAt;
+          anyTouched = true;
+        }
+        if (step.tool === 'check_finances' || step.tool === 'approve_payment') {
+          flashExpiryRef.current.bills = expiresAt;
+          anyTouched = true;
+        }
+        if (
+          step.tool === 'check_calendar' ||
+          step.tool === 'book_calendar_event'
+        ) {
+          flashExpiryRef.current.calendar = expiresAt;
+          anyTouched = true;
+        }
+        if (step.tool === 'read_memory' || step.tool === 'update_memory') {
+          flashExpiryRef.current.memory = expiresAt;
+          anyTouched = true;
+        }
+      }
+
+      if (anyTouched) {
+        const t = setTimeout(scheduleSync, 0);
+        return () => clearTimeout(t);
+      }
+    }
+  }, [traceSteps]);
+
+  // Stop any remaining tab blinking immediately when approvals drop (e.g. user approves/rejects)
+  useEffect(() => {
+    if (pendingCount < prevPendingRef.current) {
+      flashExpiryRef.current = {};
+      if (expiryTimerRef.current) {
+        clearTimeout(expiryTimerRef.current);
+        expiryTimerRef.current = null;
+      }
+      const t = setTimeout(() => setFlashingTabs(new Set()), 0);
+      prevPendingRef.current = pendingCount;
+      return () => clearTimeout(t);
+    }
+    prevPendingRef.current = pendingCount;
+  }, [pendingCount]);
+
+  useEffect(() => {
+    return () => {
+      if (expiryTimerRef.current) clearTimeout(expiryTimerRef.current);
+    };
+  }, []);
 
   const handleAddRule = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,8 +294,87 @@ export default function SandboxPanel({
     }
   };
 
-  const tabs: { key: TabKey; label: string; icon: string; count?: number }[] = [
-    { key: 'inbox', label: 'Inbox', icon: '📥', count: data?.inbox.length },
+  const getEmailStatus = (email: {
+    id: string;
+    from: string;
+    subject: string;
+    body: string;
+  }): { text: string; tone: 'blue' | 'amber' | 'emerald' | 'purple' | 'slate' } | null => {
+    if (!data) return null;
+    const senderDomain = email.from.split('@')[1]?.toLowerCase() ?? '';
+    const senderLocal = email.from.split('@')[0]?.toLowerCase() ?? '';
+    const matchesTarget = (to: string, subj: string, body: string) => {
+      const hay = `${to} ${subj} ${body}`.toLowerCase();
+      if (to.toLowerCase() === email.from.toLowerCase()) return true;
+      if (senderDomain && senderDomain !== 'gmail.com' && hay.includes(senderDomain.split('.')[0])) {
+        return true;
+      }
+      if (senderLocal && hay.includes(senderLocal.split('.')[0]) && senderLocal.length > 3) {
+        return true;
+      }
+      if (email.body.includes('ORD-8821') && hay.includes('ord-8821')) {
+        return true;
+      }
+      return false;
+    };
+
+    const sentMatch = data.sent_emails.some((s) =>
+      matchesTarget(s.to, s.subject, s.body)
+    );
+    if (sentMatch) return { text: '✉️ Reply Sent', tone: 'emerald' };
+
+    const pendingEmailMatch = data.approvals.some(
+      (a) =>
+        a.tool === 'send_email' &&
+        a.status === 'PENDING' &&
+        matchesTarget(
+          String(a.args.to ?? ''),
+          String(a.args.subject ?? ''),
+          String(a.args.body ?? '')
+        )
+    );
+    if (pendingEmailMatch) {
+      return { text: '🛡️ Reply Queued', tone: 'amber' };
+    }
+
+    const draftMatch = data.drafts.some((d) =>
+      matchesTarget(d.to, d.subject, d.body)
+    );
+    if (draftMatch) return { text: '📝 Draft Ready', tone: 'blue' };
+
+    if (email.id === 'email-003' && feedback.hasRescheduledDentist) {
+      return { text: '🔄 Reschedule Pending', tone: 'purple' };
+    }
+
+    if (feedback.inboxRead) {
+      return { text: '🔍 Audited', tone: 'slate' };
+    }
+    return null;
+  };
+
+  const handleSelectTab = (key: TabKey) => {
+    setActiveTab(key);
+    delete flashExpiryRef.current[key];
+    setFlashingTabs((prev) => {
+      if (!prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
+  };
+
+  const tabs: {
+    key: TabKey;
+    label: string;
+    icon: string;
+    count?: number;
+  }[] = [
+    {
+      key: 'inbox',
+      label: 'Inbox',
+      icon: '📥',
+      count: data?.inbox.length,
+    },
     {
       key: 'bills',
       label: 'Bills',
@@ -80,7 +388,12 @@ export default function SandboxPanel({
       icon: '📅',
       count: data?.calendar.length,
     },
-    { key: 'memory', label: 'Rules', icon: '🧠', count: data?.memory.length },
+    {
+      key: 'memory',
+      label: 'Rules',
+      icon: '🧠',
+      count: data?.memory.length,
+    },
   ];
 
   const isBillAnomalous = (vendor: string, amount: number): string | null => {
@@ -110,7 +423,7 @@ export default function SandboxPanel({
   return (
     <aside className="glass-panel rounded-2xl flex flex-col h-full overflow-hidden">
       {/* Header */}
-      <div className="px-4 py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between">
+      <div className="px-4 py-3 border-b border-slate-200/90 dark:border-slate-800/80 bg-slate-100/70 dark:bg-[#0c1222]/85 flex items-center justify-between">
         <div>
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
@@ -128,19 +441,23 @@ export default function SandboxPanel({
       </div>
 
       {/* Tabs */}
-      <div className="grid grid-cols-4 gap-1 p-2 border-b border-slate-200/80 dark:border-white/10 bg-slate-100/70 dark:bg-black/20">
+      <div className="grid grid-cols-4 gap-1 p-2 border-b border-slate-200/90 dark:border-slate-800/80 bg-slate-200/55 dark:bg-[#090e1c]/85">
         {tabs.map((tab) => {
           const isActive = activeTab === tab.key;
+          const isFlashing = flashingTabs.has(tab.key);
           return (
             <button
               key={tab.key}
-              onClick={() => setActiveTab(tab.key)}
-              className={`flex items-center justify-center gap-1 py-2 lg:py-1.5 px-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+              onClick={() => handleSelectTab(tab.key)}
+              className={`relative flex items-center justify-center gap-1 py-2 lg:py-1.5 px-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
                 isActive
                   ? 'bg-blue-600/15 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/30 shadow-sm'
                   : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:bg-slate-200/60 dark:hover:bg-white/5 border border-transparent'
-              }`}
+              } ${isFlashing ? 'ring-1 ring-blue-400/70' : ''}`}
             >
+              {isFlashing && (
+                <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping" />
+              )}
               <span>{tab.icon}</span>
               <span>{tab.label}</span>
               {typeof tab.count === 'number' && (
@@ -168,13 +485,29 @@ export default function SandboxPanel({
               <div className="space-y-2.5 animate-fadeIn">
                 {data.inbox.map((email) => {
                   const isOpen = expandedEmail === email.id;
+                  const status = getEmailStatus(email);
+                  const highlightClass =
+                    status?.tone === 'blue'
+                      ? 'border-blue-500/50 ring-1 ring-blue-500/25'
+                      : status?.tone === 'amber'
+                        ? 'border-amber-500/50 ring-1 ring-amber-500/25'
+                        : status?.tone === 'emerald'
+                          ? 'border-emerald-500/50 ring-1 ring-emerald-500/25'
+                          : status?.tone === 'purple'
+                            ? 'border-purple-500/50 ring-1 ring-purple-500/25'
+                            : 'border-slate-200/90 dark:border-slate-700/50';
+
                   return (
                     <div
                       key={email.id}
                       onClick={() =>
                         setExpandedEmail(isOpen ? null : email.id)
                       }
-                      className="rounded-xl p-3 bg-white/90 dark:bg-[#10101b]/90 border border-slate-200/90 dark:border-[#1a1a2e] card-hover cursor-pointer"
+                      className={`rounded-xl p-3 bg-white dark:bg-[#131c31] border ${highlightClass} ${
+                        flashingTabs.has('inbox') && status
+                          ? 'animate-flash-ring'
+                          : ''
+                      } card-hover cursor-pointer`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-1.5 min-w-0">
@@ -202,18 +535,21 @@ export default function SandboxPanel({
                       >
                         {email.body}
                       </p>
-                      <div className="flex flex-wrap gap-1 mt-2">
-                        {email.labels.map((lbl) => (
-                          <span
-                            key={lbl}
-                            className={`text-[10px] px-1.5 py-0.5 rounded border ${
-                              LABEL_STYLES[lbl] ??
-                              'bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-white/10'
-                            }`}
-                          >
-                            {lbl}
-                          </span>
-                        ))}
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 mt-2">
+                        <div className="flex flex-wrap gap-1">
+                          {email.labels.map((lbl) => (
+                            <span
+                              key={lbl}
+                              className={`text-[10px] px-1.5 py-0.5 rounded border ${
+                                LABEL_STYLES[lbl] ??
+                                'bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-white/10'
+                              }`}
+                            >
+                              {lbl}
+                            </span>
+                          ))}
+                        </div>
+                        {status && <Pill text={status.text} tone={status.tone} />}
                       </div>
                     </div>
                   );
@@ -273,9 +609,14 @@ export default function SandboxPanel({
               <div className="space-y-3 animate-fadeIn">
                 {data.finance.accounts.savings && (
                   <div className="rounded-xl p-3 bg-gradient-to-br from-blue-500/15 to-emerald-500/10 border border-blue-500/25">
-                    <p className="text-[10px] uppercase tracking-wider text-slate-600 dark:text-zinc-400">
-                      {data.finance.accounts.savings.bank} Savings
-                    </p>
+                    <div className="flex items-center justify-between">
+                      <p className="text-[10px] uppercase tracking-wider text-slate-600 dark:text-zinc-400">
+                        {data.finance.accounts.savings.bank} Savings
+                      </p>
+                      {feedback.financesAudited && (
+                        <Pill text="🔍 Audited" tone="blue" />
+                      )}
+                    </div>
                     <p className="text-xl font-bold text-slate-900 dark:text-white mt-0.5">
                       ₹
                       {data.finance.accounts.savings.balance.toLocaleString(
@@ -295,13 +636,28 @@ export default function SandboxPanel({
                   <div className="space-y-1.5">
                     {data.finance.upcomingDues.map((due, idx) => {
                       const anomaly = isBillAnomalous(due.vendor, due.amount);
+                      const paymentApproval = data.approvals.find(
+                        (a) =>
+                          a.tool === 'approve_payment' &&
+                          due.vendor
+                            .toLowerCase()
+                            .includes(
+                              String(a.args.vendor ?? '')
+                                .toLowerCase()
+                                .split(' ')[0]
+                            )
+                      );
                       return (
                         <div
                           key={idx}
                           className={`rounded-xl p-2.5 border ${
                             anomaly && due.status === 'unpaid'
-                              ? 'bg-red-500/10 border-red-500/35'
-                              : 'bg-white/90 dark:bg-[#10101b]/90 border-slate-200/90 dark:border-[#1a1a2e]'
+                              ? 'bg-red-500/10 border-red-500/40 ring-1 ring-red-500/25'
+                              : 'bg-white dark:bg-[#131c31] border-slate-200/90 dark:border-slate-700/50'
+                          } ${
+                            flashingTabs.has('bills') && anomaly
+                              ? 'animate-flash-ring'
+                              : ''
                           }`}
                         >
                           <div className="flex items-center justify-between">
@@ -312,19 +668,27 @@ export default function SandboxPanel({
                               ₹{due.amount.toLocaleString('en-IN')}
                             </span>
                           </div>
-                          <div className="flex items-center justify-between mt-1">
+                          <div className="flex items-center justify-between gap-1.5 mt-1">
                             <span className="text-[10px] text-slate-500 dark:text-zinc-400">
                               Due {due.dueDate}
                             </span>
-                            <span
-                              className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
-                                due.status === 'paid'
-                                  ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                                  : 'bg-slate-200 dark:bg-zinc-700/60 text-slate-700 dark:text-zinc-300'
-                              }`}
-                            >
-                              {due.status.toUpperCase()}
-                            </span>
+                            <div className="flex items-center gap-1">
+                              {paymentApproval?.status === 'PENDING' && (
+                                <Pill text="🛡️ Payment Queued" tone="amber" />
+                              )}
+                              {feedback.financesAudited && anomaly && (
+                                <Pill text="⚠️ Flagged" tone="amber" />
+                              )}
+                              <span
+                                className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
+                                  due.status === 'paid'
+                                    ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-slate-200 dark:bg-zinc-700/60 text-slate-700 dark:text-zinc-300'
+                                }`}
+                              >
+                                {due.status.toUpperCase()}
+                              </span>
+                            </div>
                           </div>
                           {anomaly && (
                             <p className="text-[10px] text-amber-700 dark:text-amber-300 mt-1.5 font-medium">
@@ -343,31 +707,44 @@ export default function SandboxPanel({
                   </h3>
                   <div className="space-y-2">
                     {Object.entries(data.finance.monthlyBillHistory).map(
-                      ([cat, entries]) => (
-                        <div
-                          key={cat}
-                          className="rounded-xl p-2.5 bg-white/90 dark:bg-[#10101b]/90 border border-slate-200/90 dark:border-[#1a1a2e]"
-                        >
-                          <p className="text-[11px] font-semibold capitalize text-slate-800 dark:text-zinc-200 mb-1.5">
-                            {cat}
-                          </p>
-                          <div className="grid grid-cols-4 gap-1 text-center">
-                            {entries.map((entry) => (
-                              <div
-                                key={entry.month}
-                                className="rounded-lg bg-slate-100 dark:bg-black/30 p-1.5"
-                              >
-                                <p className="text-[9px] text-slate-500 dark:text-zinc-500">
-                                  {entry.month.slice(5)}
-                                </p>
-                                <p className="text-[11px] font-mono text-slate-800 dark:text-zinc-200">
-                                  ₹{entry.amount}
-                                </p>
-                              </div>
-                            ))}
+                      ([cat, entries]) => {
+                        const isAnomalousCat =
+                          feedback.anomalousCategories.has(cat.toLowerCase());
+                        return (
+                          <div
+                            key={cat}
+                            className={`rounded-xl p-2.5 bg-white dark:bg-[#131c31] border ${
+                              isAnomalousCat
+                                ? 'border-amber-500/45 ring-1 ring-amber-500/25'
+                                : 'border-slate-200/90 dark:border-slate-700/50'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between mb-1.5">
+                              <p className="text-[11px] font-semibold capitalize text-slate-800 dark:text-zinc-200">
+                                {cat}
+                              </p>
+                              {isAnomalousCat && (
+                                <Pill text="⚠️ Spike Detected" tone="amber" />
+                              )}
+                            </div>
+                            <div className="grid grid-cols-4 gap-1 text-center">
+                              {entries.map((entry) => (
+                                <div
+                                  key={entry.month}
+                                  className="rounded-lg bg-slate-100 dark:bg-black/30 p-1.5"
+                                >
+                                  <p className="text-[9px] text-slate-500 dark:text-zinc-500">
+                                    {entry.month.slice(5)}
+                                  </p>
+                                  <p className="text-[11px] font-mono text-slate-800 dark:text-zinc-200">
+                                    ₹{entry.amount}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
                           </div>
-                        </div>
-                      )
+                        );
+                      }
                     )}
                   </div>
                 </div>
@@ -380,7 +757,7 @@ export default function SandboxPanel({
                     {data.finance.recentTransactions.map((tx, idx) => (
                       <div
                         key={idx}
-                        className="rounded-xl p-2.5 bg-white/90 dark:bg-[#10101b]/90 border border-slate-200/90 dark:border-[#1a1a2e] flex items-center justify-between gap-2"
+                        className="rounded-xl p-2.5 bg-white dark:bg-[#131c31] border border-slate-200/90 dark:border-slate-700/50 flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0">
                           <p className="text-xs text-slate-800 dark:text-zinc-200 truncate">
@@ -416,16 +793,52 @@ export default function SandboxPanel({
             {/* CALENDAR TAB */}
             {activeTab === 'calendar' && (
               <div className="space-y-3 animate-fadeIn">
-                <div className="rounded-xl p-2.5 bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-800 dark:text-amber-200">
-                  🛡️ Policy Active: No bookings before 10:00 AM
-                </div>
+                {(() => {
+                  const activeCalRules = getActiveCalendarRules(data.memory);
+                  if (activeCalRules.length === 0) {
+                    return (
+                      <div className="rounded-xl p-2.5 bg-slate-100 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-[11px] text-slate-600 dark:text-zinc-400">
+                        ✓ No active calendar time policies in Rules
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="rounded-xl p-2.5 bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-800 dark:text-amber-200 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold">
+                          🛡️ Active Calendar {activeCalRules.length === 1 ? 'Policy' : 'Policies'}
+                        </span>
+                        {feedback.hasPolicyError && (
+                          <Pill text="Enforced" tone="amber" />
+                        )}
+                      </div>
+                      {activeCalRules.map((r) => (
+                        <p key={r.id} className="leading-snug">
+                          • {r.rule}
+                        </p>
+                      ))}
+                    </div>
+                  );
+                })()}
 
-                {Array.from(new Set(data.calendar.map((e) => e.date)))
+                {Array.from(
+                  new Set([
+                    ...data.calendar.map((e) => e.date),
+                    ...feedback.pendingCalendarBookings.map((a) =>
+                      String(a.args.date ?? '')
+                    ),
+                  ])
+                )
+                  .filter(Boolean)
                   .sort()
                   .map((dateStr) => {
                     const events = data.calendar
                       .filter((e) => e.date === dateStr)
                       .sort((a, b) => a.startTime.localeCompare(b.startTime));
+                    const pendingForDay = feedback.pendingCalendarBookings.filter(
+                      (a) => String(a.args.date ?? '') === dateStr
+                    );
+                    const wasChecked = feedback.checkedDates.has(dateStr);
                     const label =
                       dateStr === '2026-11-30'
                         ? 'Today — 30 Nov 2026'
@@ -434,32 +847,90 @@ export default function SandboxPanel({
                           : dateStr;
                     return (
                       <div key={dateStr} className="space-y-1.5">
-                        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
-                          {label}
-                        </h3>
-                        {events.map((evt) => (
-                          <div
-                            key={evt.id}
-                            className="rounded-xl p-2.5 bg-white/90 dark:bg-[#10101b]/90 border border-slate-200/90 dark:border-[#1a1a2e] card-hover"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-mono text-blue-600 dark:text-blue-300">
-                                {evt.startTime} – {evt.endTime}
-                              </span>
-                              {evt.location && (
-                                <span className="text-[10px] text-slate-500 dark:text-zinc-500 truncate">
-                                  {evt.location}
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                            {label}
+                          </h3>
+                          {wasChecked && (
+                            <Pill text="🔍 Checked" tone="blue" />
+                          )}
+                        </div>
+
+                        {events.map((evt) => {
+                          const isNineAmSlot =
+                            dateStr === '2026-12-01' && evt.startTime === '09:00';
+                          const isModifiedDentistSlot =
+                            isNineAmSlot && feedback.hasRescheduledDentist;
+                          const isNewlyBooked = !INITIAL_EVENT_IDS.has(evt.id);
+
+                          return (
+                            <div
+                              key={evt.id}
+                              className={`rounded-xl p-2.5 bg-white dark:bg-[#131c31] border ${
+                                isNewlyBooked
+                                  ? 'border-emerald-500/50 ring-1 ring-emerald-500/30'
+                                  : isModifiedDentistSlot
+                                    ? 'border-amber-500/45 ring-1 ring-amber-500/25'
+                                    : 'border-slate-200/90 dark:border-slate-700/50'
+                              } ${
+                                flashingTabs.has('calendar') &&
+                                (isNewlyBooked || isModifiedDentistSlot)
+                                  ? 'animate-flash-ring'
+                                  : ''
+                              } card-hover`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-mono text-blue-600 dark:text-blue-300">
+                                  {evt.startTime} – {evt.endTime}
                                 </span>
+                                {isNewlyBooked ? (
+                                  <Pill text="✨ Booked" tone="emerald" />
+                                ) : isModifiedDentistSlot ? (
+                                  <Pill
+                                    text={
+                                      feedback.hasConflictError
+                                        ? '⚠️ Conflict • Dentist Moved'
+                                        : '🔄 Dentist Rescheduled'
+                                    }
+                                    tone="amber"
+                                  />
+                                ) : evt.location ? (
+                                  <span className="text-[10px] text-slate-500 dark:text-zinc-500 truncate">
+                                    {evt.location}
+                                  </span>
+                                ) : null}
+                              </div>
+                              <p className="text-xs font-semibold text-slate-900 dark:text-white mt-1">
+                                {evt.title}
+                              </p>
+                              {evt.notes && (
+                                <p className="text-[11px] text-slate-600 dark:text-zinc-400 mt-0.5">
+                                  {evt.notes}
+                                </p>
                               )}
                             </div>
+                          );
+                        })}
+
+                        {/* Pending Tier 2 Calendar Bookings Preview */}
+                        {pendingForDay.map((appr) => (
+                          <div
+                            key={appr.id}
+                            className="rounded-xl p-2.5 bg-purple-500/10 border border-dashed border-purple-500/50 animate-slideUp"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-mono text-purple-700 dark:text-purple-300">
+                                {String(appr.args.time ?? '')} (
+                                {String(appr.args.duration ?? 60)}m)
+                              </span>
+                              <Pill text="⏳ Modified • Queued" tone="purple" />
+                            </div>
                             <p className="text-xs font-semibold text-slate-900 dark:text-white mt-1">
-                              {evt.title}
+                              {String(appr.args.title ?? 'Proposed Event')}
                             </p>
-                            {evt.notes && (
-                              <p className="text-[11px] text-slate-600 dark:text-zinc-400 mt-0.5">
-                                {evt.notes}
-                              </p>
-                            )}
+                            <p className="text-[10px] text-slate-600 dark:text-zinc-400 mt-0.5">
+                              Approve in the right panel to confirm on calendar.
+                            </p>
                           </div>
                         ))}
                       </div>
@@ -488,26 +959,71 @@ export default function SandboxPanel({
                   </button>
                 </form>
 
-                {data.memory.map((rule) => (
-                  <div
-                    key={rule.id}
-                    className="rounded-xl p-3 bg-white/90 dark:bg-[#10101b]/90 border border-slate-200/90 dark:border-[#1a1a2e] flex items-start justify-between gap-2 group"
-                  >
-                    <div className="flex items-start gap-2">
-                      <span className="text-xs mt-0.5">📌</span>
-                      <p className="text-xs text-slate-800 dark:text-zinc-200 leading-relaxed">
-                        {rule.rule}
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => onDeleteMemory(rule.id)}
-                      title="Delete rule"
-                      className="text-slate-400 dark:text-zinc-500 hover:text-red-500 dark:hover:text-red-400 text-xs px-1.5 py-0.5 rounded hover:bg-red-500/10 transition-colors cursor-pointer shrink-0"
+                {data.memory.map((rule) => {
+                  const lower = rule.rule.toLowerCase();
+                  const isNewRule = !INITIAL_RULE_IDS.has(rule.id);
+                  const isEnforced =
+                    (lower.includes('before 10') &&
+                      (feedback.hasPolicyError ||
+                        feedback.checkedDates.size > 0)) ||
+                    (lower.includes('15%') &&
+                      feedback.anomalousCategories.size > 0) ||
+                    (lower.includes('order id') &&
+                      (data.drafts.some((d) => d.body.includes('ORD-8821')) ||
+                        data.approvals.some((a) =>
+                          String(a.args.body ?? '').includes('ORD-8821')
+                        ))) ||
+                    (lower.includes('500') &&
+                      data.approvals.some(
+                        (a) =>
+                          a.tool === 'approve_payment' &&
+                          Number(a.args.amount ?? 0) > 500
+                      ));
+
+                  return (
+                    <div
+                      key={rule.id}
+                      className={`rounded-xl p-3 bg-white dark:bg-[#131c31] border ${
+                        isNewRule
+                          ? 'border-emerald-500/50 ring-1 ring-emerald-500/25'
+                          : isEnforced
+                            ? 'border-blue-500/45 ring-1 ring-blue-500/20'
+                            : 'border-slate-200/90 dark:border-slate-700/50'
+                      } ${
+                        flashingTabs.has('memory') && (isNewRule || isEnforced)
+                          ? 'animate-flash-ring'
+                          : ''
+                      } flex items-start justify-between gap-2 group`}
                     >
-                      ✕
-                    </button>
-                  </div>
-                ))}
+                      <div className="space-y-1.5">
+                        <div className="flex items-start gap-2">
+                          <span className="text-xs mt-0.5">📌</span>
+                          <p className="text-xs text-slate-800 dark:text-zinc-200 leading-relaxed">
+                            {rule.rule}
+                          </p>
+                        </div>
+                        {(isNewRule || isEnforced || feedback.memoryChecked) && (
+                          <div className="pl-5">
+                            {isNewRule ? (
+                              <Pill text="✨ Newly Added" tone="emerald" />
+                            ) : isEnforced ? (
+                              <Pill text="🛡️ Enforced" tone="blue" />
+                            ) : (
+                              <Pill text="🔍 Checked" tone="slate" />
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => onDeleteMemory(rule.id)}
+                        title="Delete rule"
+                        className="text-slate-400 dark:text-zinc-500 hover:text-red-500 dark:hover:text-red-400 text-xs px-1.5 py-0.5 rounded hover:bg-red-500/10 transition-colors cursor-pointer shrink-0"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </>
@@ -515,11 +1031,11 @@ export default function SandboxPanel({
       </div>
 
       {/* Footer: Reset Demo Data */}
-      <div className="p-3 border-t border-slate-200/80 dark:border-white/10 bg-slate-100/70 dark:bg-black/20">
+      <div className="p-3 border-t border-slate-200/90 dark:border-slate-800/80 bg-slate-100/80 dark:bg-[#0c1222]/85">
         <button
           onClick={handleReset}
           disabled={resetting}
-          className="w-full py-2 px-3 rounded-xl bg-white hover:bg-slate-100 dark:bg-white/5 dark:hover:bg-white/10 border border-slate-300/80 dark:border-white/10 text-xs font-medium text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+          className="w-full py-2 px-3 rounded-xl bg-white hover:bg-slate-100 dark:bg-[#131c31] dark:hover:bg-[#1a2642] border border-slate-300/80 dark:border-slate-700/60 text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
         >
           <span>🔄</span>
           <span>{resetting ? 'Resetting Sandbox...' : 'Reset Demo Data'}</span>

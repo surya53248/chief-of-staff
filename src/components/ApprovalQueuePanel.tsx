@@ -61,7 +61,7 @@ export default function ApprovalQueuePanel({
   return (
     <aside className="glass-panel rounded-2xl flex flex-col h-full overflow-hidden">
       {/* Header */}
-      <div className="px-4 py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between">
+      <div className="px-4 py-3 border-b border-slate-200/90 dark:border-slate-800/80 bg-slate-100/70 dark:bg-[#0c1222]/85 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <span className="text-base">🛡️</span>
           <div>
@@ -74,10 +74,10 @@ export default function ApprovalQueuePanel({
           </div>
         </div>
         <span
-          className={`text-xs font-mono font-bold px-2.5 py-0.5 rounded-full border ${
+          className={`text-xs font-mono font-bold px-2.5 py-0.5 rounded-full border transition-colors ${
             pending.length > 0
-              ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-500/40 animate-pulse'
-              : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+              ? 'bg-amber-500 text-white dark:bg-orange-500 dark:text-zinc-950 border-amber-600 dark:border-orange-400 shadow-sm shadow-amber-500/30 animate-pulse'
+              : 'bg-slate-200/80 dark:bg-zinc-800/80 text-slate-600 dark:text-zinc-400 border-slate-300 dark:border-zinc-700/80'
           }`}
         >
           {pending.length} Pending
@@ -117,7 +117,7 @@ export default function ApprovalQueuePanel({
               return (
                 <div
                   key={item.id}
-                  className="rounded-2xl p-3.5 bg-white dark:bg-[#111120] border border-amber-500/40 shadow-md space-y-2.5 animate-slideUp"
+                  className="rounded-2xl p-3.5 bg-white dark:bg-[#131c31] border border-amber-500/45 shadow-md space-y-2.5 animate-slideUp"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span
@@ -132,7 +132,7 @@ export default function ApprovalQueuePanel({
                   </div>
 
                   {/* Exact Parameters */}
-                  <div className="rounded-xl p-2.5 bg-slate-100/90 dark:bg-black/40 border border-slate-200/80 dark:border-white/5 text-xs space-y-1">
+                  <div className="rounded-xl p-2.5 bg-slate-100/90 dark:bg-[#090e1c]/90 border border-slate-200/80 dark:border-slate-700/40 text-xs space-y-1">
                     {item.tool === 'send_email' && (
                       <>
                         <p className="text-slate-700 dark:text-zinc-300">
@@ -244,7 +244,7 @@ export default function ApprovalQueuePanel({
             {history.map((item) => (
               <div
                 key={item.id}
-                className="rounded-xl p-2.5 bg-white/80 dark:bg-[#0e0e18]/80 border border-slate-200/80 dark:border-white/5 text-[11px] space-y-1"
+                className="rounded-xl p-2.5 bg-white/90 dark:bg-[#131c31]/85 border border-slate-200/90 dark:border-slate-700/45 text-[11px] space-y-1"
               >
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-slate-700 dark:text-zinc-300">
