@@ -738,50 +738,100 @@ export default function SandboxPanel({
 
                 <div>
                   <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-1.5">
-                    4-Month Bill History
+                    Monthly Spend (This Month vs. Prior 3 Mos)
                   </h3>
-                  <div className="space-y-2">
-                    {Object.entries(data.finance.monthlyBillHistory).map(
-                      ([cat, entries]) => {
-                        const isAnomalousCat =
-                          feedback.anomalousCategories.has(cat.toLowerCase());
-                        return (
-                          <div
-                            key={cat}
-                            className={`rounded-xl p-2.5 bg-white dark:bg-[#131c31] border ${
-                              isAnomalousCat
-                                ? 'border-amber-500/45 ring-1 ring-amber-500/25'
-                                : 'border-slate-200/90 dark:border-slate-700/50'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between mb-1.5">
-                              <p className="text-[11px] font-semibold capitalize text-slate-800 dark:text-zinc-200">
-                                {cat}
-                              </p>
-                              {isAnomalousCat && (
-                                <Pill text="⚠️ Spike Detected" tone="amber" />
-                              )}
-                            </div>
-                            <div className="grid grid-cols-4 gap-1 text-center">
-                              {entries.map((entry) => (
-                                <div
-                                  key={entry.month}
-                                  className="rounded-lg bg-slate-100 dark:bg-black/30 p-1.5"
-                                >
-                                  <p className="text-[9px] text-slate-500 dark:text-zinc-500">
-                                    {entry.month.slice(5)}
+                  {(() => {
+                    const items = analyzeMonthlyBills(
+                      data.finance.monthlyBillHistory,
+                      data.memory
+                    );
+                    const billsThisMonth = items.reduce(
+                      (sum, i) => sum + i.latestAmount,
+                      0
+                    );
+                    const priorAvgTotal = items.reduce(
+                      (sum, i) => sum + i.previousThreeMonthAvg,
+                      0
+                    );
+                    const cardSpendThisMonth = data.finance.recentTransactions
+                      .filter((tx) => tx.amount < 0)
+                      .reduce((sum, tx) => sum + Math.abs(tx.amount), 0);
+
+                    return (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <div className="rounded-xl p-2.5 bg-white dark:bg-[#131c31] border border-slate-200/90 dark:border-slate-700/50">
+                            <p className="text-[10px] text-slate-500 dark:text-zinc-400">
+                              Spent This Month
+                            </p>
+                            <p className="text-sm font-bold font-mono text-slate-900 dark:text-white mt-0.5">
+                              ₹{cardSpendThisMonth.toLocaleString('en-IN')}
+                            </p>
+                            <p className="text-[10px] text-slate-500 dark:text-zinc-500">
+                              + ₹{billsThisMonth.toLocaleString('en-IN')} bills
+                            </p>
+                          </div>
+                          <div className="rounded-xl p-2.5 bg-white dark:bg-[#131c31] border border-slate-200/90 dark:border-slate-700/50">
+                            <p className="text-[10px] text-slate-500 dark:text-zinc-400">
+                              Prior 3-Mo Avg
+                            </p>
+                            <p className="text-sm font-bold font-mono text-slate-900 dark:text-white mt-0.5">
+                              ₹{priorAvgTotal.toLocaleString('en-IN')}
+                            </p>
+                            <p className="text-[10px] text-slate-500 dark:text-zinc-500">
+                              Aug – Oct utilities
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl p-2.5 bg-white dark:bg-[#131c31] border border-slate-200/90 dark:border-slate-700/50 space-y-2">
+                          {items.map((item) => {
+                            const isAnomalousCat =
+                              item.isAnomaly ||
+                              feedback.anomalousCategories.has(
+                                item.category.toLowerCase()
+                              );
+                            return (
+                              <div
+                                key={item.category}
+                                className={`flex items-center justify-between gap-2 pb-1.5 last:pb-0 border-b last:border-b-0 border-slate-200/70 dark:border-slate-700/40 ${
+                                  isAnomalousCat ? 'text-amber-700 dark:text-amber-300' : ''
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <p className="text-[11px] font-semibold capitalize text-slate-800 dark:text-zinc-200">
+                                    {item.category}
                                   </p>
-                                  <p className="text-[11px] font-mono text-slate-800 dark:text-zinc-200">
-                                    ₹{entry.amount}
+                                  <p className="text-[10px] text-slate-500 dark:text-zinc-400">
+                                    3-mo avg: ₹
+                                    {item.previousThreeMonthAvg.toLocaleString(
+                                      'en-IN'
+                                    )}
                                   </p>
                                 </div>
-                              ))}
-                            </div>
-                          </div>
-                        );
-                      }
-                    )}
-                  </div>
+                                <div className="text-right shrink-0">
+                                  <p className="text-xs font-mono font-semibold text-slate-900 dark:text-white">
+                                    ₹{item.latestAmount.toLocaleString('en-IN')}
+                                  </p>
+                                  <span
+                                    className={`text-[10px] font-mono ${
+                                      isAnomalousCat
+                                        ? 'text-amber-700 dark:text-amber-300 font-semibold'
+                                        : 'text-slate-500 dark:text-zinc-400'
+                                    }`}
+                                  >
+                                    {item.percentChange > 0
+                                      ? `+${item.percentChange}%`
+                                      : `${item.percentChange}%`}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div>

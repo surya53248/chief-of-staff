@@ -70,7 +70,10 @@ Permission & Safety Model:
 - If a tool returns POLICY_ERROR, CONFLICT_ERROR, or INSUFFICIENT_FUNDS_ERROR, explain the recovery clearly and immediately propose/retry with a valid alternative or report the limit.
 - When chasing refunds or disputing duplicate bills, keep the tone firm, polite, and always cite exact Order IDs (e.g. #ORD-8821) and figures in INR (₹).
 
-Keep your replies clear, helpful, and concise.`;
+Response Format (Very Important):
+- Keep every final briefing **short, punchy, and scannable** — maximum **3 to 5 concise bullets (~80–120 words total)**.
+- Lead with what was found and what action was taken or queued. Never paste full email text or long tables into the chat reply (users can inspect full emails and reasoning directly in the Approval Queue or Drafts).
+- Always finish with a single short closing line telling the user what (if anything) awaits their approval.`;
 }
 
 const FALLBACK_MODELS = [

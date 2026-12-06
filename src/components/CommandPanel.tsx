@@ -26,17 +26,17 @@ const QUICK_ACTIONS = [
   {
     label: '🌅 Morning Briefing & Errands',
     prompt:
-      'Run my morning briefing and handle urgent errands: check my inbox, review my finances for any anomalies or overdue refunds, check my calendar for today and tomorrow, and take appropriate actions while following my memory rules.',
+      'Run my morning briefing: check inbox, bills, calendar (today & tomorrow), and memory rules. Handle urgent items and finish with a short 4–5 bullet executive summary (under 100 words).',
   },
   {
     label: '📊 Check Bills for Anomalies',
     prompt:
-      'Check my bills and financial history for any anomalies against my 3-month averages. Flag suspicious charges and draft/queue a dispute email if needed.',
+      'Check my bills against my 3-month averages, flag any anomaly, queue or draft a dispute if needed, and finish with a short 3-bullet summary (under 80 words).',
   },
   {
     label: '🦷 Reschedule Dentist',
     prompt:
-      'Check the dentist appointment confirmation in my inbox (tomorrow 9:00 AM). Verify my calendar and memory rules, recover from any conflicts or policy restrictions, book the next valid free slot, and queue a reschedule email to the clinic.',
+      'Check my tomorrow 9:00 AM dentist email against my calendar and memory rules, recover from any conflict/policy issue, book the next valid slot, queue a reschedule email, and reply in 3 short bullets.',
   },
 ];
 
